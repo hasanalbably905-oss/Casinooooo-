@@ -52,7 +52,18 @@ async function handleAdminCommands(message, options = {}) {
     const member = await target(args[0]);
     if (!member) return fail('حدد عضواً صحيحاً باستخدام المنشن أو ID.');
     const permission = action === 'ban' ? PermissionFlagsBits.BanMembers : action === 'kick' ? PermissionFlagsBits.KickMembers : action === 'timeout' ? PermissionFlagsBits.ModerateMembers : PermissionFlagsBits.ModerateMembers;
-    if (action !== 'warn') { const issue = hierarchy(member, permission); if (issue) return fail(issue); }
+    if (action !== 'warn') {
+      const issue = hierarchy(member, permission);
+      if (issue) return fail(issue);
+    } else {
+      const actor = message.member || await guild.members.fetch(message.author.id).catch(() => null);
+      if (member.id === message.author.id) return fail('لا يمكنك تسجيل تحذير على نفسك.');
+      if (member.id === guild.ownerId) return fail('لا يمكن تسجيل تحذير على مالك السيرفر.');
+      if (!actor) return fail('تعذر التحقق من رتبتك داخل السيرفر.');
+      if (actor.id !== guild.ownerId && member.roles.highest.position >= actor.roles.highest.position) {
+        return fail('لا يمكنك تحذير عضو رتبته أعلى من رتبتك أو مساوية لها.');
+      }
+    }
     const reason = args.slice(action === 'timeout' ? 2 : 1).join(' ') || 'لم يتم تحديد سبب';
     if (action === 'ban') {
       await member.ban({ reason: reason.slice(0, 500) });
