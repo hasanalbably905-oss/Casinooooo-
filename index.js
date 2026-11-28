@@ -2514,8 +2514,9 @@ async function gameButton(i, parts) {
       )
       .addFields({ name: details.name, value: details.value }, { name: 'المبلغ:', value: fmt(g.bet) })
       .setFooter({ text: 'Batoot Casino | بانتظار موافقة اللاعب' });
+    // Acknowledge the button before disk I/O; Discord interactions expire after 3 seconds.
+    await i.deferReply({ flags: 64 });
     await save();
-    await i.deferReply({ ephemeral: true });
     await i.message.edit({
       content: '> بانتظار رد من <@' + g.p2 + '> ...',
       embeds: [waiting],
