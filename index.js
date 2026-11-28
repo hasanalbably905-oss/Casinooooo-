@@ -2540,6 +2540,8 @@ async function gameButton(i, parts) {
     }
     if (active(g.p1, g.id) || active(g.p2, g.id)) return ephemeral(i, 'أحد اللاعبين دخل تحدياً آخر.');
     if (account(g.p1).coins < g.bet || account(g.p2).coins < g.bet) return ephemeral(i, 'رصيد أحد اللاعبين لم يعد كافياً.');
+    // Acknowledge acceptance before any database or tournament operations.
+    await i.deferReply({ flags: 64 });
     account(g.p1).coins -= g.bet;
     account(g.p2).coins -= g.bet;
     g.escrow = true;
@@ -2561,7 +2563,6 @@ async function gameButton(i, parts) {
     await recordLiveBetStart('pvp:' + g.id, { userId: g.p1, opponentId: g.p2, amount: g.bet, game: 'تحدي الأعضاء • ' + (g.mode || 'لعبة') });
     await trackTournamentBet(g.p1, g.bet);
     await trackTournamentBet(g.p2, g.bet);
-    await i.deferReply({ ephemeral: true });
     await i.editReply({
       content: '> تم قبول التحدي: ' + (g.mode === 'dice' ? 'النرد' : g.mode === 'close' ? 'الرقم التقريبي' : g.mode === 'xo' ? 'أكس أو' : 'حجرة ورقة مقص') + ' مع <@' + g.p1 + '>.',
     });
