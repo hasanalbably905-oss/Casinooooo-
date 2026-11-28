@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: 20
       - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Syntax-check every JavaScript file
+        run: find . -path './node_modules' -prune -o -name '*.js' -type f -print0 | xargs -0 -n1 node --check
       - run: node --check index.js
       - run: node --check golden-catalog.js
       - run: node --check golden-social.js
@@ -21,7 +23,4 @@ jobs:
       - run: node --check golden-game-rules.js
       - run: node --check golden-json-db.js
       - run: node --check golden-models.js
-      - run: node --test test/golden-json-db.test.js
-      - run: node --test test/golden-social.test.js
-      - run: node --test test/golden-utilities.test.js
-      - run: node --test test/golden-game-rules.test.js
+      - run: node --test test/*.test.js
