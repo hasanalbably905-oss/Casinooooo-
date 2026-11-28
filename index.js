@@ -2158,7 +2158,7 @@ function legacyCloseEmbed(g) {
   return new EmbedBuilder()
     .setColor(0x000000)
     .setTitle('بيانات التحدي')
-    .setDescription('اقصى رقم : **' + max + '**')
+    .setDescription('اقصى رقم : **' + max + '**\n⚠️ **الأقرب للرقم يفوز (سواء فوق أو تحت)**')
     .addFields(players)
     .setFooter({ text: 'الرقم التقريبي • المبلغ: ' + fmt(g.bet) });
 }
@@ -2408,9 +2408,7 @@ async function finishApproximateTurn(g, reason) {
   const typeLabel = g.approxMode === 'descending' ? 'الحد التنازلي' : g.approxMode === 'far' ? 'الحد الأبعد' : g.approxMode === 'limit' && g.closeVisibility === 'show' ? 'الحد التقريبي (اظهار ارقام) 🔢' : 'الحد التقريبي الطبيعي 🏁';
   const result = '** نتيجة اللعبة :**\n\n' +
     (winner ? 'الـ ** فـآئز ** : <@' + winner + '> `-` بـ ** مجموع ** : `' + (winner === g.p1 ? a : b) + '`\n\nالـ ** خـآسر ** : <@' + (winner === g.p1 ? g.p2 : g.p1) + '> `-` بـ ** مجموع ** : `' + (winner === g.p1 ? b : a) + '`' : 'الـ ** تعادل ** : <@' + g.p1 + '> & <@' + g.p2 + '>') +
-    '\n\nالـ ** لعبة ** : الـ`' + typeLabel + '` .! `-` الـ **💰 - مبلغ** : `' + fmt(g.bet) + '` .!\n' +
-    'الرقم المطلوب: **' + g.closeMax + '** • الفروق: ' + aDiff + ' / ' + bDiff + '\n' +
-    (winner ? (g.approxMode === 'far' ? 'الفائز هو الأبعد عن الهدف.' : 'الفائز هو الأقرب إلى الهدف.') : 'تعادل! لا يتم سحب أي مبلغ من الطرفين.') +
+    '\n\nالـ ** لعبة ** : الـ`' + typeLabel + '` .! `-` الـ **💰 - مبلغ** : `' + fmt(g.bet) + '` .!' +
     (reason ? '\n' + reason : '');
   await settle(g, winner, result);
 }
