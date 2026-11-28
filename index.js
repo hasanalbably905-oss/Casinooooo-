@@ -1471,7 +1471,17 @@ async function settleGoldenBotGame(challenge, outcome, detail, multiplier = 0.93
   const wallet = account(challenge.userId);
   if (CFG.owners.includes(String(challenge.userId))) outcome = crypto.randomInt(100) < 75 ? 'win' : 'loss';
   let payout = 0;
-  if (outcome === 'win') {
+  if (challenge.stakeReserved === true) {
+    if (outcome === 'win') {
+      payout = challenge.stake + Math.floor(challenge.stake * multiplier);
+      if (canAddCoins(wallet, payout)) wallet.coins += payout;
+      else { outcome = 'refund'; payout = challenge.stake; if (canAddCoins(wallet, payout)) wallet.coins += payout; else payout = 0; }
+    } else if (outcome === 'draw' || outcome === 'refund') {
+      payout = challenge.stake;
+      if (canAddCoins(wallet, payout)) wallet.coins += payout;
+      else { outcome = 'refund'; payout = 0; }
+    }
+  } else if (outcome === 'win') {
     payout = Math.floor(challenge.stake * multiplier);
     if (canAddCoins(wallet, payout)) wallet.coins += payout;
     else outcome = 'refund';
@@ -1507,6 +1517,8 @@ async function startBotTicTacToe(message, challenge) {
     challenge.status = 'cancelled'; await save();
     return message.reply('رصيدك غير كافٍ لبدء اللعبة.');
   }
+  wallet.coins -= challenge.stake;
+  challenge.stakeReserved = true;
   challenge.status = 'playing'; challenge.mode = 'tictactoe';
   challenge.expiresAt = Date.now() + 60000;
   const board = Array(9).fill('');
@@ -1599,6 +1611,7 @@ async function startBotTowers(message, challenge) {
     const mode=i.customId.split(':')[1];
     if(wallet.coins<challenge.stake){challenge.status='cancelled';await save();return i.update({content:'رصيدك لم يعد كافياً لبدء اللعبة.',embeds:[],components:[]});}
     wallet.coins-=challenge.stake;
+    challenge.stakeReserved=true;
     const cfg={hard:{buttons:3,correct:1,mult:1.0,label:'صعب'},medium:{buttons:2,correct:1,mult:0.8,label:'متوسط'},easy:{buttons:3,correct:2,mult:0.4,label:'سهل'}}[mode];
     challenge.tower={mode,level:0,levels:Array.from({length:5},()=>{const a=[];while(a.length<cfg.correct){const n=crypto.randomInt(cfg.buttons);if(!a.includes(n))a.push(n);}return a;})};
     challenge.expiresAt=Date.now()+90000; await save();
@@ -1606,8 +1619,8 @@ async function startBotTowers(message, challenge) {
     const render=()=>new EmbedBuilder().setColor(0xf1c40f).setTitle('🗼 الأبراج • '+cfg.label)
       .setDescription('المستوى: **'+(challenge.tower.level+1)+'/5**\nالمضاعف الحالي: **'+(challenge.tower.level*cfg.mult).toFixed(2)+'x**\nاختر الزر الصحيح أو اخسر الرهان.')
       .setFooter({text:'تقدر تتوقف بعد أي مستوى لاستلام ربحك'}); 
-    const stopRow=new ActionRowBuilder().addComponents(btn('towercash:'+challenge.id,'💰 تحصيل الربح',ButtonStyle.Success));
-    await i.update({embeds:[render()],components:[levelRow(),stopRow]});
+    const stopRow=()=>new ActionRowBuilder().addComponents(btn('towercash:'+challenge.id,'💰 تحصيل الربح',ButtonStyle.Success,challenge.tower.level===0));
+    await i.update({embeds:[render()],components:[levelRow(),stopRow()]});
     const gameCollector=sent.createMessageComponentCollector({time:90000,idle:30000,filter:x=>x.customId.startsWith('towerpick:'+challenge.id+':')||x.customId==='towercash:'+challenge.id});
     gameCollector.on('collect',async x=>{
       if(x.user.id!==challenge.userId)return ephemeral(x,'هذه اللعبة ليست لك.');
@@ -1656,6 +1669,8 @@ async function startBotMiniGame(message, challenge, mode) {
   if(!Number.isSafeInteger(challenge.stake)||challenge.stake<=0||wallet.coins<challenge.stake){
     challenge.status='cancelled';await save();return message.reply('رصيدك غير كافٍ لبدء اللعبة.');
   }
+  wallet.coins -= challenge.stake;
+  challenge.stakeReserved = true;
   challenge.status='playing';challenge.mode=mode;challenge.expiresAt=Date.now()+60000;
   challenge.secret=mode==='find_ball'?crypto.randomInt(1,4):null;
   challenge.gameMessageId=null;await save();
@@ -1709,8 +1724,9 @@ async function botMiniGameButton(i) {
       await settleGoldenBotGame(challenge,outcome,'رمياتك: **'+challenge.playerRolls.join(' + ')+' = '+a+'**\nرميات البوت: **'+botRolls.join(' + ')+' = '+b+'**');
       return;
     }
-    challenge.status='expired';await save();
-    return i.update({content:'⌛ انتهى الوقت؛ لم يتم احتساب نتيجة جديدة.',embeds:[],components:[]});
+    await i.deferUpdate();
+    await settleGoldenBotGame(challenge,'draw','⌛ انتهى الوقت؛ تمت إعادة الرهان لعدم اكتمال اللعبة.');
+    return;
   }
   if(challenge.mode==='dice'&&['normal','reverse'].includes(action)){
     challenge.mode=action==='normal'?'dice_normal':'dice_reverse';
@@ -2173,8 +2189,9 @@ function rpsEmbed(g) {
   const labels = { rock: '🪨 حجر', paper: '📄 ورقة', scissors: '✂️ مقص' };
   const p1 = g.choices && g.choices[g.p1];
   const p2 = g.choices && g.choices[g.p2];
+  const bothChosen = Boolean(p1 && p2);
   return new EmbedBuilder().setColor(0x5865f2).setTitle('✂️ حجرة ورقة مقص')
-    .setDescription('<@' + g.p1 + '>: ' + (p1 ? labels[p1] : 'بانتظار الاختيار') + '\n<@' + g.p2 + '>: ' + (p2 ? labels[p2] : 'بانتظار الاختيار'))
+    .setDescription('<@' + g.p1 + '>: ' + (bothChosen ? labels[p1] : p1 ? '✅ تم تسجيل اختيار سري' : 'بانتظار الاختيار') + '\n<@' + g.p2 + '>: ' + (bothChosen ? labels[p2] : p2 ? '✅ تم تسجيل اختيار سري' : 'بانتظار الاختيار'))
     .setFooter({ text: 'الرهان: ' + fmt(g.bet) });
 }
 
