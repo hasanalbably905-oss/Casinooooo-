@@ -1646,7 +1646,7 @@ async function startBotTowers(message, challenge) {
         challenge.status='finished';challenge.outcome='win';challenge.payout=payout;await save();gameCollector.stop('won');
         return x.update({embeds:[new EmbedBuilder().setColor(0x2ecc71).setTitle('🏆 أكملت البرج!').setDescription('ربحت **'+fmt(payout)+'** كوين.')],components:[]});
       }
-      return x.update({embeds:[render()],components:[levelRow(),stopRow]});
+      return x.update({embeds:[render()],components:[levelRow(),stopRow()]});
     });
     gameCollector.on('end',async(_,reason)=>{
       if(challenge.status==='playing'&&!['cashed','lost','won'].includes(reason)){
@@ -2352,6 +2352,31 @@ async function sweep() {
       if (msg && typeof msg.edit === 'function') {
         await msg.edit({ content: '⌛ انتهت مهلة اختيار لعبة تحدي البوت.', embeds: [], components: [] }).catch(() => {});
       }
+    }
+  }
+  for (const challenge of Object.values(db.botChallenges || {})) {
+    if (!challenge || challenge.status !== 'playing' || !Number(challenge.expiresAt) || Number(challenge.expiresAt) > now) continue;
+    // Mark first so a collector or a simultaneous click cannot settle the same stake twice.
+    challenge.status = 'settling';
+    if (challenge.mode === 'find_ball') {
+      await settleGoldenBotGame(challenge, 'loss', '⌛ انتهى وقت اختيار الكوب؛ فاز البوت.');
+    } else if (challenge.mode === 'dice_normal' || challenge.mode === 'dice_reverse') {
+      challenge.playerRolls = Array.isArray(challenge.playerRolls) ? challenge.playerRolls : [];
+      while (challenge.playerRolls.length < 3) challenge.playerRolls.push(crypto.randomInt(1, 7));
+      const reverse = challenge.mode === 'dice_reverse';
+      const botRolls = Array.from({ length: 3 }, () => reverse
+        ? (crypto.randomInt(100) < 87 ? crypto.randomInt(1, 4) : crypto.randomInt(1, 7))
+        : (crypto.randomInt(100) < 87 ? crypto.randomInt(4, 7) : crypto.randomInt(1, 7)));
+      const playerTotal = challenge.playerRolls.reduce((sum, value) => sum + value, 0);
+      const botTotal = botRolls.reduce((sum, value) => sum + value, 0);
+      const outcome = playerTotal === botTotal ? 'draw' : reverse
+        ? (playerTotal < botTotal ? 'win' : 'loss')
+        : (playerTotal > botTotal ? 'win' : 'loss');
+      await settleGoldenBotGame(challenge, outcome,
+        'انتهى الوقت. رمياتك: ' + challenge.playerRolls.join(' + ') + ' = ' + playerTotal +
+        '\\nرميات البوت: ' + botRolls.join(' + ') + ' = ' + botTotal);
+    } else {
+      await settleGoldenBotGame(challenge, 'draw', '⌛ انتهى الوقت؛ تمت إعادة الرهان لعدم اكتمال اللعبة.');
     }
   }
   for (const tournament of Object.values(db.tournaments || {})) {
