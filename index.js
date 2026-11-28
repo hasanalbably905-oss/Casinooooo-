@@ -2208,13 +2208,15 @@ async function updateSpecialGame(g){
 function gameRows(g) {
   if (g.status === 'pending') return [
     new ActionRowBuilder().addComponents(
-      btn('g:dice:' + g.id, 'النرد', ButtonStyle.Secondary).setEmoji('🎲'),
-      btn('g:close:' + g.id, 'الرقم التقريبي', ButtonStyle.Secondary).setEmoji('📊'),
-      btn('g:selectxo:' + g.id, 'اكس او', ButtonStyle.Secondary).setEmoji('❌'),
+      btn('g:close:' + g.id, 'الحد التقريبي', ButtonStyle.Success).setEmoji('🎯'),
     ),
     new ActionRowBuilder().addComponents(
+      btn('g:dice:' + g.id, 'النرد', ButtonStyle.Secondary).setEmoji('🎲'),
+      btn('g:selectxo:' + g.id, 'اكس او', ButtonStyle.Secondary).setEmoji('❌'),
       btn('g:rps:' + g.id, 'حجرة ورقة مقص', ButtonStyle.Secondary).setEmoji('✂️'),
       btn('g:selectmatch:' + g.id, 'لعبة التطابق', ButtonStyle.Secondary).setEmoji('🃏'),
+    ),
+    new ActionRowBuilder().addComponents(
       btn('g:selectbombchips:' + g.id, 'Bomb Chips', ButtonStyle.Secondary).setEmoji('💣'),
       btn('g:selectsortnum:' + g.id, 'ترتيب الأرقام', ButtonStyle.Secondary).setEmoji('🔢'),
       btn('g:cancel:' + g.id, 'إلغاء', ButtonStyle.Danger).setEmoji('🚫'),
