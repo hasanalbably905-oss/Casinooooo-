@@ -2492,7 +2492,7 @@ async function gameButton(i, parts) {
     }
     g.mode = action === 'selectxo' ? 'xo' : action === 'selectmatch' ? 'match' : action === 'selectsortnum' ? 'sortnum' : action === 'selectbombchips' ? 'bombchips' : action;
     g.status = 'awaiting_accept';
-    g.expires = Date.now() + CFG.inviteMs;
+    g.expires = Date.now() + 5 * 60 * 1000; // Give the invited player five minutes to accept.
     const descriptions = {
       dice: { name: '🎲 لعبة النرد:', value: '> يفوز صاحب أعلى مجموع من ثلاث رميات.' },
       close: { name: '📊 الرقم التقريبي:', value: '> حاول الاقتراب من الرقم المستهدف؛ يفوز صاحب أقل فرق.' },
