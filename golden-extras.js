@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { EmbedBuilder } = require('discord.js');
 
 function fmt(value) {
@@ -13,6 +14,14 @@ function parseAmount(raw) {
 }
 function getTarget(message, args) {
   return message.mentions.users.first() || null;
+}
+function addCoinsSafely(wallet, amount) {
+  const balance = Number(wallet.coins);
+  if (!Number.isSafeInteger(balance) || balance < 0 ||
+      !Number.isSafeInteger(amount) || amount <= 0 ||
+      balance > Number.MAX_SAFE_INTEGER - amount) return false;
+  wallet.coins = balance + amount;
+  return true;
 }
 async function handleGoldenExtras(message, options = {}) {
   if (!message?.guild || message.author?.bot) return false;
@@ -108,7 +117,10 @@ async function handleGoldenExtras(message, options = {}) {
     }
     const days = Math.max(0, Math.floor((now - member.premiumSince.getTime()) / 86400000));
     const reward = days >= 28 ? 200000 : days >= 14 ? 140000 : days >= 7 ? 120000 : 100000;
-    me.coins = (Number(me.coins) || 0) + reward;
+    if (!addCoinsSafely(me, reward)) {
+      await message.reply('تعذر إضافة مكافأة البوست لأن رصيدك وصل إلى الحد الآمن. تواصل مع الإدارة.');
+      return true;
+    }
     me.lastBoostRewardAt = now;
     await options.save();
     await message.reply('🎉 مكافأة البوست: **' + fmt(reward) + '** كوين. رصيدك الآن: **' + fmt(me.coins) + '**.');
@@ -127,8 +139,11 @@ async function handleGoldenExtras(message, options = {}) {
       await message.reply('مكافأتك اليومية جاهزة <t:' + Math.ceil((last + cooldown) / 1000) + ':R>.');
       return true;
     }
-    const reward = 3000000 + Math.floor(Math.random() * 5000001);
-    me.coins = (Number(me.coins) || 0) + reward;
+    const reward = crypto.randomInt(3000000, 8000001);
+    if (!addCoinsSafely(me, reward)) {
+      await message.reply('تعذر إضافة مكافأة Prime لأن رصيدك وصل إلى الحد الآمن. تواصل مع الإدارة.');
+      return true;
+    }
     me.lastPrimeDailyAt = Date.now();
     await options.save();
     await message.reply('🎁 استلمت مكافأة Prime اليومية: **' + fmt(reward) + '** كوين.');
@@ -155,4 +170,4 @@ async function handleGoldenExtras(message, options = {}) {
   return false;
 }
 
-module.exports = { handleGoldenExtras, parseAmount };
+module.exports = { handleGoldenExtras, parseAmount, addCoinsSafely };
