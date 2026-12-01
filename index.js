@@ -1227,11 +1227,16 @@ function blackjackScore(hand) {
   while (score > 21 && aces > 0) { score -= 10; aces--; }
   return score;
 }
+function blackjackCardGlyph(card) {
+  const suitBase = { '♠️': 0x1F0A0, '♥️': 0x1F0B0, '♦️': 0x1F0C0, '♣️': 0x1F0D0 }[card.suit];
+  const rankCode = { A: 1, J: 11, Q: 13, K: 14 }[card.rank] || Number(card.rank);
+  return suitBase ? String.fromCodePoint(suitBase + rankCode) + '\uFE0F' : card.rank + card.suit;
+}
 function blackjackCards(hand) {
-  return hand.map(card => card.rank + card.suit).join('  ');
+  return hand.map(blackjackCardGlyph).join('  ');
 }
 function blackjackEmbed(game, revealDealer = false, headline = '🃏 بلاك جاك ضد البوت') {
-  const dealerHand = revealDealer ? blackjackCards(game.dealer) : game.dealer[0].rank + game.dealer[0].suit + '  🂠';
+  const dealerHand = revealDealer ? blackjackCards(game.dealer) : blackjackCardGlyph(game.dealer[0]) + '  🂠';
   const dealerScore = revealDealer ? ' (' + blackjackScore(game.dealer) + ')' : '';
   return new EmbedBuilder().setColor(0xD4AF37).setTitle(headline)
     .setDescription(
