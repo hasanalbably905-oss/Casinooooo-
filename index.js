@@ -497,8 +497,7 @@ client.probot.on('transfered', async (guild, data, error) => {
 
     const transferId = String(
       (data.message && data.message.id) ||
-      data.messageId ||
-      data.transferId ||
+      data.messageId ||      data.transferId ||
       data.id ||
       ''
     );
@@ -997,8 +996,7 @@ async function showLegacyAccountInfo(message, user) {
         partnerLines.push('<@' + pid + '> — **' + balanceText + '** كوين');
       }
       linkedAccountsText = partnerLines.join('\n');
-    }
-    const embed = new EmbedBuilder()
+    }    const embed = new EmbedBuilder()
       .setColor(0x0099ff)
       .setTitle('💼 معلومات الحساب الشخصي')
       .setDescription('🔍 تفاصيل الحساب الخاص بـ ' + (user.tag || user.username))
@@ -1232,14 +1230,14 @@ function blackjackScore(hand) {
 function blackjackCards(hand) {
   return hand.map(card => card.rank + card.suit).join('  ');
 }
-function blackjackEmbed(game, revealDealer = false, headline = '🃏 بلاك جاك') {
+function blackjackEmbed(game, revealDealer = false, headline = '🃏 بلاك جاك ضد البوت') {
   const dealerHand = revealDealer ? blackjackCards(game.dealer) : game.dealer[0].rank + game.dealer[0].suit + '  🂠';
-  const dealerScore = revealDealer ? '\nالمجموع: **' + blackjackScore(game.dealer) + '**' : '';
-  return new EmbedBuilder().setColor(0x1f8b4c).setTitle(headline)
+  const dealerScore = revealDealer ? ' (' + blackjackScore(game.dealer) + ')' : '';
+  return new EmbedBuilder().setColor(0xD4AF37).setTitle(headline)
     .setDescription(
-      '**اللاعب <@' + game.userId + '>**\n' + blackjackCards(game.player) +
-      '\nالمجموع: **' + blackjackScore(game.player) + '**\n\n' +
-      '**الموزّع**\n' + dealerHand + dealerScore +
+      '**' + (game.playerName || 'اللاعب') + '**\n' + blackjackCards(game.player) +
+      '  (' + blackjackScore(game.player) + ')\n\n' +
+      '**البوت 🤖**\n' + dealerHand + dealerScore +
       '\n\nالرهان الحالي: **' + fmt(game.stake) + '** كوين'
     ).setFooter({ text: 'Batoot Casino • Blackjack' }).setTimestamp();
 }
@@ -1247,8 +1245,8 @@ function blackjackRow(game) {
   if (game.status !== 'playing') return [];
   return [new ActionRowBuilder().addComponents(
     btn('bj:hit:' + game.id, 'سحب ورقة', ButtonStyle.Primary),
-    btn('bj:stand:' + game.id, 'تثبيت', ButtonStyle.Success),
-    btn('bj:double:' + game.id, 'مضاعفة الرهان', ButtonStyle.Danger, game.doubled || game.player.length !== 2),
+    btn('bj:stand:' + game.id, 'وقوف', ButtonStyle.Secondary),
+    btn('bj:double:' + game.id, 'مضاعفة الرهان', ButtonStyle.Success, game.doubled || game.player.length !== 2),
   )];
 }
 async function finishBlackjack(game, outcome) {
@@ -1497,8 +1495,7 @@ async function settleGoldenBotGame(challenge, outcome, detail, multiplier = 0.93
   await recordLiveBetResult('bot:' + challenge.id, { userId: challenge.userId, amount: challenge.stake, game: challenge.selectedGame || challenge.mode || 'تحدي البوت', status: outcome === 'win' ? 'win' : outcome === 'draw' ? 'draw' : outcome === 'refund' ? 'refund' : 'loss', payout, detail });
   const channel = await client.channels.fetch(challenge.channelId).catch(() => null);
   const msg = channel?.isTextBased() && challenge.gameMessageId
-    ? await channel.messages.fetch(challenge.gameMessageId).catch(() => null) : null;
-  const result = outcome === 'win'
+    ? await channel.messages.fetch(challenge.gameMessageId).catch(() => null) : null;  const result = outcome === 'win'
     ? '🎉 **فزت على البوت!** ربحت **' + fmt(payout) + '** كوين.'
     : outcome === 'draw' ? '🤝 **تعادل!** لا ربح ولا خسارة.'
     : outcome === 'refund' ? 'تمت إعادة الرهان لحماية رصيدك.'
@@ -1782,7 +1779,7 @@ async function startBlackjack(message, amount) {
   const deck = blackjackDeck();
   const game = {
     id: crypto.randomUUID().replace(/-/g, '').slice(0, 12),
-    userId: message.author.id, channelId: message.channel.id, status: 'playing',
+    userId: message.author.id, playerName: message.author.username, channelId: message.channel.id, status: 'playing',
     stake: amount, doubled: false, deck, player: [deck.pop(), deck.pop()],
     dealer: [deck.pop(), deck.pop()], createdAt: Date.now(), expiresAt: Date.now() + 90000,
   };
@@ -1790,7 +1787,7 @@ async function startBlackjack(message, amount) {
   db.blackjack[game.id] = game;
   await save();
   await recordLiveBetStart('blackjack:' + game.id, { userId: game.userId, amount: game.stake, game: 'بلاك جاك' });
-  const sent = await message.reply({ embeds: [blackjackEmbed(game)], components: blackjackRow(game) });
+  const sent = await message.reply({ content: 'دورك للعب <@' + game.userId + '>', embeds: [blackjackEmbed(game)], components: blackjackRow(game) });
   game.messageId = sent.id;
   await save();
   if (game.natural) await blackjackStand(game);
@@ -1997,8 +1994,7 @@ async function privateRoomCommand(message, args) {
     if (!member) return message.reply('يجب أن يكون العضو في السيرفر.');
     await message.channel.permissionOverwrites.edit(user.id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
     current.addedMembers = Array.isArray(current.addedMembers) ? current.addedMembers : [];
-    current.addedMembers.push(user.id);
-    await save();
+    current.addedMembers.push(user.id);    await save();
     return message.reply('✅ تمت إضافة ' + user + ' إلى الروم.');
   }
   if (['rem', 'remove', 'حذف', 'ازالة', 'إزالة'].includes(cmd)) {
@@ -2497,8 +2493,7 @@ async function gameButton(i, parts) {
       dice: { name: '🎲 لعبة النرد:', value: '> يفوز صاحب أعلى مجموع من ثلاث رميات.' },
       close: { name: '📊 الرقم التقريبي:', value: '> حاول الاقتراب من الرقم المستهدف؛ يفوز صاحب أقل فرق.' },
       xo: { name: '❌ أكس أو:', value: '> أكمل ثلاثة رموز متتالية أفقياً أو عمودياً أو قطرياً.' },
-      rps: { name: '✂️ لعبة حجرة ورقة مقص:', value: '> هنهزر يسطا ؟ مش عارف حجره ورقه مقص ؟' },
-      match: { name: '🃏 الذاكرة:', value: '> اعثر على الأزواج المتطابقة.' },
+      rps: { name: '✂️ لعبة حجرة ورقة مقص:', value: '> هنهزر يسطا ؟ مش عارف حجره ورقه مقص ؟' },      match: { name: '🃏 الذاكرة:', value: '> اعثر على الأزواج المتطابقة.' },
       sortnum: { name: '🔢 ترتيب الأرقام:', value: '> رتّب خمسة أرقام تصاعدياً في أربع جولات.' },
       bombchips: { name: '💣 Bomb Chips:', value: '> تجنب القنابل المخفية في لوحة الخصم.' },
     };
@@ -2998,7 +2993,6 @@ client.on('messageCreate', async message => {
       await fs.promises.writeFile(tempPath, backupContent, 'utf8');
       await fs.promises.rename(tempPath, FILE);
       await pushGitHubData(backupContent);
-
       if (!githubFileSha || githubDataBlocked) {
         return message.reply('❌ لم يتم تأكيد النسخ الاحتياطي. راجع سجلات البوت.');
       }
@@ -3497,8 +3491,7 @@ async function ensureRedeemInfoEmbed() {
 
   const sent = await channel.send({ embeds: [embed], components: [redeemRow] });
   db.settings.redeemInfoMessageId = sent.id;
-  await save();
-  console.log('Redeem info embed sent to channel:', channelId);
+  await save();  console.log('Redeem info embed sent to channel:', channelId);
 }
 
 client.once('ready', async () => {
