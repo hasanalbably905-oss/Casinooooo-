@@ -3532,6 +3532,50 @@ client.once('ready', async () => {
   setInterval(() => sweep().catch(console.error), 30000);
 });
 client.on('error', error => console.error('Discord client error:', error));
+
+// BATOOT_WATCHDOG: detect a stalled event loop or a prolonged Discord disconnect.
+const { monitorEventLoopDelay } = require('node:perf_hooks');
+const watchdogLoop = monitorEventLoopDelay({ resolution: 1000 });
+watchdogLoop.enable();
+let watchdogLastTick = Date.now();
+let watchdogWasReady = false;
+let watchdogNotReadySince = null;
+const WATCHDOG_INTERVAL_MS = 10_000;
+const WATCHDOG_MAX_LOOP_LAG_MS = 30_000;
+const WATCHDOG_MAX_DISCONNECT_MS = 90_000;
+
+setInterval(() => {
+  const now = Date.now();
+  const tickDelay = now - watchdogLastTick;
+  watchdogLastTick = now;
+  const loopDelayMs = watchdogLoop.max / 1e6;
+  watchdogLoop.reset();
+
+  if (tickDelay > WATCHDOG_MAX_LOOP_LAG_MS || loopDelayMs > WATCHDOG_MAX_LOOP_LAG_MS) {
+    console.error('[WATCHDOG] Event loop appears stalled; exiting so the host can restart the bot.', {
+      tickDelayMs: tickDelay,
+      loopDelayMs: Math.round(loopDelayMs),
+    });
+    process.exit(1);
+    return;
+  }
+
+  if (client.isReady()) {
+    watchdogWasReady = true;
+    watchdogNotReadySince = null;
+    return;
+  }
+
+  if (!watchdogWasReady) return; // Do not mistake normal startup/login for a hang.
+  if (watchdogNotReadySince === null) watchdogNotReadySince = now;
+
+  const disconnectedFor = now - watchdogNotReadySince;
+  if (disconnectedFor >= WATCHDOG_MAX_DISCONNECT_MS) {
+    console.error('[WATCHDOG] Discord client stayed not-ready for 90 seconds; exiting so the host can restart the bot.');
+    process.exit(1);
+  }
+}, WATCHDOG_INTERVAL_MS).unref();
+
 process.on('unhandledRejection', error => console.error('Unhandled rejection:', error));
 
 if (!process.env.DISCORD_TOKEN) {
