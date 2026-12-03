@@ -1437,11 +1437,11 @@ async function startBotChallenge(message, amount) {
     .addOptions(
       { label: 'البحث عن الكرة', value: 'find_ball', description: 'اختر الكوب الذي يخفي الكرة', emoji: '🥎' },
       { label: 'لعبة النرد', value: 'dice', description: 'ثلاث رميات — الوضع العادي أو العكسي', emoji: '🎲' },
-      { label: 'عجلة الحظ', value: 'wheel', description: 'اختر الأصفر أو الأخضر أو الأسود', emoji: '🎡' },
+      { label: 'عجلة الحظ', value: 'wheel', description: 'اختر الأصفر أو الأخضر أو الأسود' },
       { label: 'اكس او', value: 'tictactoe', description: 'العب إكس أو ضد البوت الذكي', emoji: '❌' },
       { label: 'بلاك جاك', value: 'blackjack', description: 'اسحب أو قف أو ضاعف الرهان', emoji: '🃏' },
-      { label: 'قلب العملة', value: 'coinflip', description: 'اختر صورة أو كتابة', emoji: '🪙' },
-      { label: 'الأبراج', value: 'towers', description: 'اختر مستوى الصعوبة وتسلق خمسة مستويات', emoji: '🗼' },
+      { label: 'قلب العملة', value: 'coinflip', description: 'اختر صورة أو كتابة' },
+      { label: 'الأبراج', value: 'towers', description: 'اختر مستوى الصعوبة وتسلق خمسة مستويات' },
       { label: 'إلغاء التحدي', value: 'cancel_challenge', description: 'قم بإلغاء التحدي الحالي.', emoji: '🚫' },
     );  const sent = await message.reply({
     content: '🔥 | **تحدي جديد قيد الانتظار!**\n🃏 **المبلغ الذي قمت بتحديده:** \`' + fmt(amount) + '\`' + '\n\n🔽 **يرجى اختيار لعبة من القائمة أدناه:**',
