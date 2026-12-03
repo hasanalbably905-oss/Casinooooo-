@@ -125,7 +125,9 @@ async function loadGitHubData() {
   }
 }
 
+let githubBranchReady = false;
 async function ensureGitHubDataBranch() {
+  if (githubBranchReady) return true;
   const repository = await githubRequest('GET', '/repos/' + GH_REPO);
   if (repository.private !== true) {
     githubDataBlocked = true;
@@ -134,6 +136,7 @@ async function ensureGitHubDataBranch() {
   const branchRefPath = '/repos/' + GH_REPO + '/git/ref/heads/' + encodeURIComponent(GH_BRANCH);
   try {
     await githubRequest('GET', branchRefPath);
+    githubBranchReady = true;
     return true;
   } catch (error) {
     if (error.statusCode !== 404) throw error;
@@ -150,6 +153,7 @@ async function ensureGitHubDataBranch() {
     if (error.statusCode !== 422) throw error;
     await githubRequest('GET', branchRefPath);
   }
+  githubBranchReady = true;
   console.log('Created GitHub data backup branch:', GH_BRANCH);
   return true;
 }
@@ -202,6 +206,46 @@ const db = old && typeof old === 'object'
 
 let writeChain = Promise.resolve();
 
+// GitHub is a backup target, never part of the live command response path.
+// Local writes stay serialized; remote backups are debounced and coalesced.
+let githubBackupTimer = null;
+let githubBackupRunning = false;
+let githubBackupPending = false;
+let latestBackupContent = null;
+function scheduleGitHubBackup(content) {
+  if (!GH_TOKEN || githubDataBlocked) return;
+  latestBackupContent = content;
+  githubBackupPending = true;
+  if (githubBackupTimer) clearTimeout(githubBackupTimer);
+  githubBackupTimer = setTimeout(() => {
+    githubBackupTimer = null;
+    runGitHubBackup().catch(error => {
+      console.error('GitHub backup failed; local data is safe:', error);
+    });
+  }, 5000);
+  if (typeof githubBackupTimer.unref === 'function') githubBackupTimer.unref();
+}
+async function runGitHubBackup() {
+  if (githubBackupRunning || !githubBackupPending || !latestBackupContent || githubDataBlocked) return;
+  githubBackupRunning = true;
+  try {
+    while (githubBackupPending && !githubDataBlocked) {
+      const content = latestBackupContent;
+      githubBackupPending = false;
+      await pushGitHubData(content);
+    }
+  } finally {
+    githubBackupRunning = false;
+    if (githubBackupPending && !githubBackupTimer) {
+      githubBackupTimer = setTimeout(() => {
+        githubBackupTimer = null;
+        runGitHubBackup().catch(error => console.error('GitHub backup failed; local data is safe:', error));
+      }, 1000);
+      if (typeof githubBackupTimer.unref === 'function') githubBackupTimer.unref();
+    }
+  }
+}
+
 // Serialize mutations that touch the same wallet or request. This prevents
 // two rapid Discord interactions from spending or settling the same balance twice.
 const mutationLocks = new Map();
@@ -221,16 +265,11 @@ async function withLock(key, task) {
 }
 function save() {
   const operation = writeChain.catch(() => {}).then(async () => {
-    const content = JSON.stringify(db, null, 2);
+    const content = JSON.stringify(db);
     const temp = FILE + '.tmp';
     await fs.promises.writeFile(temp, content, 'utf8');
     await fs.promises.rename(temp, FILE);
-    try {
-      await pushGitHubData(content);
-    } catch (error) {
-      // Local storage is always kept; GitHub failures must not break casino commands.
-      console.error('GitHub backup failed; local data is safe:', error);
-    }
+    scheduleGitHubBackup(content);
   });
   writeChain = operation;
   return operation;
