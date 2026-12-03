@@ -2956,6 +2956,29 @@ client.on('messageCreate', async message => {
   const args = text.split(/\s+/);
   const cmd = args[0].toLowerCase();
   try {
+    if (['te', 'تعديل-الحد', 'تعديل-رقم-الحد'].includes(cmd)) {
+      if (!admin(message.author.id)) return message.reply('❌ هذا الأمر للإدارة فقط.');
+      const target = message.mentions.users.first();
+      const desired = Number(args[2]);
+      if (!target || args[2] === undefined || !Number.isSafeInteger(desired) || desired < 0 || desired > 1000000) {
+        return message.reply('الاستخدام: `te @اللاعب الرقم`\nمثال: `te @Ahmed 25`');
+      }
+      const game = Object.values(db.games || {}).find(g =>
+        g && g.mode === 'close' && g.status === 'playing' &&
+        g.channel === message.channel.id && [String(g.p1), String(g.p2)].includes(target.id)
+      );
+      if (!game) return message.reply('❌ ما لقيت لعبة حد تقريبي نشطة لهذا اللاعب في هذا الروم.');
+      game.closeNumbers = game.closeNumbers || {};
+      game.closeSums = game.closeSums || {};
+      game.closeRemaining = game.closeRemaining || {};
+      game.closeNumbers[target.id] = [desired];
+      game.closeSums[target.id] = desired;
+      game.closeRemaining[target.id] = Math.max(0, Number(game.closeMax || 0) - desired);
+      await save();
+      await editGame(game, 'تم تعديل رقم اللاعب', null, gameRows(game));
+      return message.reply('✅ تم تعديل رقم <@' + target.id + '> إلى **' + desired + '** في لعبة الحد التقريبي.');
+    }
+
     if (['bonus', '.bonus', 'بونص'].includes(cmd)) {
       if (!admin(message.author.id)) return message.reply('❌ هذا الأمر للإدارة فقط.');
       const range = String(args[1] || '').match(/^(\d{1,3})-(\d{1,3})%?$/);
