@@ -219,48 +219,18 @@ async function withLock(key, task) {
     if (mutationLocks.get(lockKey) === current) mutationLocks.delete(lockKey);
   }
 }
-let githubBackupTimer = null;
-let githubBackupChain = Promise.resolve();
-let githubBackupPending = false;
-
-function scheduleGitHubBackup() {
-  if (!GH_TOKEN || githubDataBlocked) return;
-  githubBackupPending = true;
-  if (githubBackupTimer) clearTimeout(githubBackupTimer);
-  githubBackupTimer = setTimeout(() => {
-    githubBackupTimer = null;
-    const operation = githubBackupChain.catch(() => {}).then(async () => {
-      if (!githubBackupPending) return;
-      githubBackupPending = false;
-      // Read the newest local snapshot when the background job starts.
-      const content = await fs.promises.readFile(FILE, 'utf8');
-      await pushGitHubData(content);
-    });
-    githubBackupChain = operation;
-    operation.catch(error => {
-      console.error('GitHub background backup failed; local data is safe:', error);
-      // Keep the latest state queued for a later retry without blocking commands.
-      githubBackupPending = true;
-      if (!githubBackupTimer) {
-        githubBackupTimer = setTimeout(() => {
-          githubBackupTimer = null;
-          scheduleGitHubBackup();
-        }, 15000);
-        if (typeof githubBackupTimer.unref === 'function') githubBackupTimer.unref();
-      }
-    });
-  }, 2000);
-  if (typeof githubBackupTimer.unref === 'function') githubBackupTimer.unref();
-}
-
 function save() {
   const operation = writeChain.catch(() => {}).then(async () => {
     const content = JSON.stringify(db, null, 2);
     const temp = FILE + '.tmp';
     await fs.promises.writeFile(temp, content, 'utf8');
     await fs.promises.rename(temp, FILE);
-    // GitHub backup is debounced and runs in the background, never on the command path.
-    scheduleGitHubBackup();
+    try {
+      await pushGitHubData(content);
+    } catch (error) {
+      // Local storage is always kept; GitHub failures must not break casino commands.
+      console.error('GitHub backup failed; local data is safe:', error);
+    }
   });
   writeChain = operation;
   return operation;
