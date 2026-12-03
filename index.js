@@ -2628,7 +2628,7 @@ async function gameButton(i, parts) {
     }
     const range = action === 'low' ? g.closeRanges.low : g.closeRanges.high;
     let number = crypto.randomInt(range[0], range[1] + 1);
-    if (g.approxMode === 'limit') number = Math.min(number, Math.max(0, g.closeMax - g.closeSums[uid]));
+    // الحد التقريبي يسمح بتجاوز الرقم المستهدف؛ تتم مقارنة الفرق عند تحديد الفائز.
     if (g.approxMode === 'descending') number = Math.min(number, Math.max(0, g.closeRemaining[uid]));
     g.closeNumbers[uid].push(g.approxMode === 'descending' ? -number : number);
     if (g.approxMode === 'descending') { g.closeRemaining[uid] = Math.max(0, g.closeRemaining[uid] - number); g.closeSums[uid] = g.closeRemaining[uid]; }
