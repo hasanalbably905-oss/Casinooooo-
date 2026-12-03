@@ -2959,9 +2959,10 @@ client.on('messageCreate', async message => {
     if (['te', 'تعديل-الحد', 'تعديل-رقم-الحد'].includes(cmd)) {
       if (!admin(message.author.id)) return message.reply('❌ هذا الأمر للإدارة فقط.');
       const target = message.mentions.users.first();
-      const desired = Number(args[2]);
-      if (!target || args[2] === undefined || !Number.isSafeInteger(desired) || desired < 0 || desired > 1000000) {
-        return message.reply('الاستخدام: `te @اللاعب الرقم`\nمثال: `te @Ahmed 25`');
+      const expression = args[2] || '';
+      const addedNumbers = expression.split('+').map(value => value.trim());
+      if (!target || !/^\\d+(?:\\+\\d+)*$/.test(expression) || addedNumbers.some(value => !Number.isSafeInteger(Number(value)) || Number(value) < 0 || Number(value) > 1000000)) {
+        return message.reply('الاستخدام: `te @اللاعب رقم+رقم+رقم`\nمثال: `te @Ahmed 10+8+5`');
       }
       const game = Object.values(db.games || {}).find(g =>
         g && g.mode === 'close' && g.status === 'playing' &&
@@ -2971,12 +2972,18 @@ client.on('messageCreate', async message => {
       game.closeNumbers = game.closeNumbers || {};
       game.closeSums = game.closeSums || {};
       game.closeRemaining = game.closeRemaining || {};
-      game.closeNumbers[target.id] = [desired];
-      game.closeSums[target.id] = desired;
-      game.closeRemaining[target.id] = Math.max(0, Number(game.closeMax || 0) - desired);
+      const numbers = addedNumbers.map(Number);
+      const currentNumbers = Array.isArray(game.closeNumbers[target.id]) ? game.closeNumbers[target.id] : [];
+      const addedTotal = numbers.reduce((sum, number) => sum + number, 0);
+      const currentTotal = Number(game.closeSums[target.id] || 0);
+      const newTotal = currentTotal + addedTotal;
+      if (!Number.isSafeInteger(newTotal)) return message.reply('❌ مجموع الأرقام أكبر من الحد المسموح.');
+      game.closeNumbers[target.id] = currentNumbers.concat(numbers);
+      game.closeSums[target.id] = newTotal;
+      game.closeRemaining[target.id] = Math.max(0, Number(game.closeMax || 0) - newTotal);
       await save();
-      await editGame(game, 'تم تعديل رقم اللاعب', null, gameRows(game));
-      return message.reply('✅ تم تعديل رقم <@' + target.id + '> إلى **' + desired + '** في لعبة الحد التقريبي.');
+      await editGame(game, 'تمت إضافة أرقام اللاعب', null, gameRows(game));
+      return message.reply('✅ تمت إضافة **' + numbers.join(' + ') + '** إلى أرقام <@' + target.id + '>.\nالمجموع الجديد: **' + newTotal + '**.');
     }
 
     if (['bonus', '.bonus', 'بونص'].includes(cmd)) {
