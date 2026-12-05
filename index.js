@@ -3323,6 +3323,15 @@ client.on('messageCreate', async message => {
       await refreshPrivateRoomPanel();
       return message.reply('تم تحديث سعر حجز الروم إلى **' + fmt(price) + '** كوين.');
     }
+    if (cmd === '!انتهاء-البطولة' || cmd === 'انتهاء-البطولة') {
+      if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
+      const tournament = activeTournament();
+      if (!tournament) return message.reply('لا توجد بطولة نشطة حالياً.');
+      tournament.status = 'finished';
+      tournament.finishedAt = Date.now();
+      await save();
+      return message.reply('✅ تم إنهاء البطولة. لم يتم توزيع جوائز أو استرجاع رسوم أو بدء أي مواجهات.');
+    }
     if (cmd === '!بطولة' || cmd === '!competition') {
       if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
       if (activeTournament()) return message.reply('توجد بطولة نشطة بالفعل. أنهِها أو ألغها أولاً.');
