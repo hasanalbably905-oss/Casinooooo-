@@ -1182,7 +1182,7 @@ async function adminBalance(message, args, add) {
   return message.reply({ embeds: [embed] });
 }
 function activeTournament() {
-  return Object.values(db.tournaments || {}).find(item => item && item.status === 'active') || null;
+  return Object.values(db.tournaments || {}).find(item => item && ['active', 'running', 'paused'].includes(item.status)) || null;
 }
 async function refreshTournamentBoard(tournament) {
   const channel = await client.channels.fetch(CFG.tournamentRoom).catch(() => null);
@@ -1213,8 +1213,8 @@ async function trackTournamentBet(userId, amount) {
   await save();
   await refreshTournamentBoard(tournament);
 }
-async function createTournamentMatch(tournament, p1, p2) {
-  const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+async function createTournamentMatch(tournament, p1, p2, matchId) {
+  const id = matchId || crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   const g = db.games[id] = {
     id, p1: String(p1), p2: String(p2), bet: 0, status: 'pending',
     mode: 'close', tournamentId: tournament.id, channel: CFG.tournamentRoom,
@@ -1259,7 +1259,7 @@ async function advanceTournamentMatch(g, winner) {
     if (i + 1 >= shuffled.length) { tournament.winners.push(shuffled[i]); continue; }
     const gameId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
     tournament.matches.push({ gameId, players: [shuffled[i], shuffled[i + 1]], done: false });
-    const ok = await createTournamentMatch(tournament, shuffled[i], shuffled[i + 1]);
+    const ok = await createTournamentMatch(tournament, shuffled[i], shuffled[i + 1], gameId);
     if (!ok) { tournament.status = 'paused'; }
     else {
       const created = Object.values(db.games).find(x => x && x.id === gameId);
@@ -1290,7 +1290,7 @@ async function finishTournament(tournament, cancelled = false) {
       if (i + 1 >= ids.length) { tournament.winners.push(ids[i]); continue; }
       const gameId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       tournament.matches.push({ gameId, players: [ids[i], ids[i + 1]], done: false });
-      const ok = await createTournamentMatch(tournament, ids[i], ids[i + 1]);
+      const ok = await createTournamentMatch(tournament, ids[i], ids[i + 1], gameId);
       if (!ok) tournament.status = 'paused';
     }
     await save();
