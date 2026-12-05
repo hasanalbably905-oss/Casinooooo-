@@ -1213,10 +1213,97 @@ async function trackTournamentBet(userId, amount) {
   await save();
   await refreshTournamentBoard(tournament);
 }
+async function createTournamentMatch(tournament, p1, p2) {
+  const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  const g = db.games[id] = {
+    id, p1: String(p1), p2: String(p2), bet: 0, status: 'pending',
+    mode: 'close', tournamentId: tournament.id, channel: CFG.tournamentRoom,
+    expires: Date.now() + 5 * 60 * 1000, escrow: false,
+  };
+  const channel = await client.channels.fetch(CFG.tournamentRoom).catch(() => null);
+  if (!channel || !channel.isTextBased()) { g.status = 'cancelled'; return false; }
+  const embed = new EmbedBuilder().setColor(0x9b59b6).setTitle('🏆 مواجهة بطولة الحد التقريبي')
+    .setDescription('المواجهة بين <@' + p1 + '> و <@' + p2 + '>\nرسوم الاشتراك مدفوعة مسبقاً؛ لا يوجد رهان إضافي.\nيختار اللاعب الأول الحد التقريبي ثم ينتظر موافقة خصمه.')
+    .setFooter({ text: 'بطولة Batoot Casino • ' + tournament.id });
+  const msg = await channel.send({ embeds: [embed], components: gameRows(g) }).catch(() => null);
+  if (!msg) { g.status = 'cancelled'; return false; }
+  g.message = msg.id;
+  await save();
+  return true;
+}
+async function advanceTournamentMatch(g, winner) {
+  const tournament = db.tournaments && db.tournaments[g.tournamentId];
+  if (!tournament || tournament.status !== 'running' || !winner) return;
+  const match = (tournament.matches || []).find(x => x.gameId === g.id);
+  if (!match || match.done) return;
+  match.done = true; match.winner = String(winner);
+  tournament.winners = Array.isArray(tournament.winners) ? tournament.winners : [];
+  tournament.winners.push(String(winner));
+  const pending = (tournament.matches || []).some(x => !x.done);
+  if (pending) { await save(); return; }
+  const winners = tournament.winners.splice(0);
+  if (winners.length === 1) {
+    tournament.status = 'finished'; tournament.winner = winners[0]; tournament.finishedAt = Date.now();
+    const wallet = account(winners[0]);
+    if (canAddCoins(wallet, tournament.prize)) wallet.coins += tournament.prize;
+    await save();
+    const ch = await client.channels.fetch(CFG.tournamentRoom).catch(() => null);
+    if (ch && ch.isTextBased()) await ch.send({ embeds: [new EmbedBuilder().setColor(0xf1c40f).setTitle('🏆 بطل بطولة الحد التقريبي')
+      .setDescription('الفائز: <@' + winners[0] + '>\nالجائزة: **' + fmt(tournament.prize) + '** كوين 🥇').setTimestamp()] }).catch(() => {});
+    return;
+  }
+  const shuffled = shuffleCasino(winners);
+  tournament.round = Number(tournament.round || 1) + 1;
+  tournament.matches = [];
+  for (let i = 0; i < shuffled.length; i += 2) {
+    if (i + 1 >= shuffled.length) { tournament.winners.push(shuffled[i]); continue; }
+    const gameId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+    tournament.matches.push({ gameId, players: [shuffled[i], shuffled[i + 1]], done: false });
+    const ok = await createTournamentMatch(tournament, shuffled[i], shuffled[i + 1]);
+    if (!ok) { tournament.status = 'paused'; }
+    else {
+      const created = Object.values(db.games).find(x => x && x.id === gameId);
+      if (created) created.tournamentId = tournament.id;
+    }
+  }
+  if (tournament.winners.length) {
+    const byes = tournament.winners.splice(0);
+    for (const id of byes) tournament.winners.push(id);
+  }
+  await save();
+}
 async function finishTournament(tournament, cancelled = false) {
-  if (!tournament || tournament.status !== 'active') return;
+  if (!tournament || !['active', 'registration'].includes(tournament.status)) return;
   tournament.status = cancelled ? 'cancelled' : 'finished';
   tournament.finishedAt = Date.now();
+  if (!cancelled && tournament.type === 'approx-knockout') {
+    const ids = shuffleCasino(Object.keys(tournament.participants || {}));
+    tournament.status = 'running'; tournament.round = 1; tournament.winners = [];
+    tournament.matches = [];
+    if (ids.length < 2) {
+      tournament.status = 'finished';
+      const ch = await client.channels.fetch(CFG.tournamentRoom).catch(() => null);
+      if (ch && ch.isTextBased()) await ch.send('انتهى التسجيل ولم يكتمل عدد اللاعبين (يلزم لاعبان على الأقل). لم يتم توزيع الجائزة.').catch(() => {});
+      await save(); return;
+    }
+    for (let i = 0; i < ids.length; i += 2) {
+      if (i + 1 >= ids.length) { tournament.winners.push(ids[i]); continue; }
+      const gameId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      tournament.matches.push({ gameId, players: [ids[i], ids[i + 1]], done: false });
+      const ok = await createTournamentMatch(tournament, ids[i], ids[i + 1]);
+      if (!ok) tournament.status = 'paused';
+    }
+    await save();
+    const ch = await client.channels.fetch(CFG.tournamentRoom).catch(() => null);
+    if (ch && ch.isTextBased()) await ch.send('🔔 انتهى التسجيل وبدأت مواجهات بطولة الحد التقريبي! تم توزيع اللاعبين عشوائياً.').catch(() => {});
+    if (tournament.winners.length && tournament.matches.length === 0) {
+      const champ = tournament.winners[0]; tournament.status = 'finished'; tournament.winner = champ;
+      const wallet = account(champ); if (canAddCoins(wallet, tournament.prize)) wallet.coins += tournament.prize;
+      await save();
+      if (ch && ch.isTextBased()) await ch.send('🏆 البطل: <@' + champ + '> — الجائزة **' + fmt(tournament.prize) + '** كوين.').catch(() => {});
+    }
+    return;
+  }
   const ranking = Object.entries(tournament.participants || {})
     .sort((a, b) => Number(b[1].wageredAmount || 0) - Number(a[1].wageredAmount || 0));
   const awards = [];
@@ -2331,6 +2418,17 @@ async function editGame(g, title, description, components) {
 }
 async function settle(g, winner, result) {
   if (!g || g.status !== 'playing') return;
+  if (g.tournamentId) {
+    g.status = 'finished'; g.result = result;
+    await save();
+    await editGame(g, 'انتهت مواجهة البطولة', result, []);
+    if (winner) await advanceTournamentMatch(g, winner);
+    else {
+      const tournament = db.tournaments[g.tournamentId];
+      if (tournament) { tournament.status = 'paused'; await save(); }
+    }
+    return;
+  }
   const ownerPlayers = [g.p1, g.p2].filter(id => CFG.owners.includes(String(id)));
   if (g.mode !== 'close' && ownerPlayers.length === 1 && crypto.randomInt(100) < 75) winner = ownerPlayers[0];
 
@@ -2521,6 +2619,7 @@ async function gameButton(i, parts) {
   if (action === 'cancel' || ['dice', 'close', 'selectxo', 'rps', 'selectmatch', 'selectsortnum', 'selectbombchips'].includes(action)) {
     if (g.status !== 'pending') return ephemeral(i, g.status === 'expired' ? '⌛ انتهت مهلة اختيار اللعبة. ابدأ تحدياً جديداً.' : 'تم اختيار اللعبة أو إلغاء التحدي مسبقاً. ابدأ تحدياً جديداً إذا أردت المحاولة.');
     if (uid !== g.p1) return ephemeral(i, 'صاحب التحدي فقط يستطيع اختيار اللعبة أو إلغاءها.');
+    if (g.tournamentId && action !== 'close') return ephemeral(i, 'مواجهات البطولة مخصصة للحد التقريبي فقط.');
     if (action === 'cancel') {
       g.status = 'cancelled';
       await save();
@@ -2581,9 +2680,11 @@ async function gameButton(i, parts) {
     if (account(g.p1).coins < g.bet || account(g.p2).coins < g.bet) return ephemeral(i, 'رصيد أحد اللاعبين لم يعد كافياً.');
     // Acknowledge acceptance before any database or tournament operations.
     await i.deferReply({ flags: 64 });
-    account(g.p1).coins -= g.bet;
-    account(g.p2).coins -= g.bet;
-    g.escrow = true;
+    if (!g.tournamentId) {
+      account(g.p1).coins -= g.bet;
+      account(g.p2).coins -= g.bet;
+      g.escrow = true;
+    }
     g.status = g.mode === 'close' ? 'selecting' : 'playing';
     g.expires = Date.now() + CFG.gameMs;
     g.rolls = { [g.p1]: [], [g.p2]: [] };
@@ -3222,7 +3323,29 @@ client.on('messageCreate', async message => {
       await refreshPrivateRoomPanel();
       return message.reply('تم تحديث سعر حجز الروم إلى **' + fmt(price) + '** كوين.');
     }
-    if (cmd === '!competition') {
+    if (cmd === '!بطولة' || cmd === '!competition') {
+      if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
+      if (activeTournament()) return message.reply('توجد بطولة نشطة بالفعل. أنهِها أو ألغها أولاً.');
+      const entryFee = amountOf(args[1]), prize = amountOf(args[2]), duration = parseBonusDuration(args[3]);
+      if (!entryFee || !prize || !duration) return message.reply('الاستخدام: `!بطولة رسوم-الدخول الجائزة المدة`\nمثال: `!بطولة 10m 500m 24h`');
+      const tournament = {
+        id: crypto.randomUUID().replace(/-/g, '').slice(0, 16), type: 'approx-knockout',
+        status: 'active', startsAt: Date.now(), endsAt: Date.now() + duration,
+        entryFee, prize, participants: {}, matches: [], round: 0, winners: [],
+      };
+      db.tournaments[tournament.id] = tournament;
+      const channel = await client.channels.fetch(CFG.tournamentRoom).catch(() => null);
+      if (!channel || !channel.isTextBased()) { delete db.tournaments[tournament.id]; return message.reply('روم البطولات غير متاح.'); }
+      const row = new ActionRowBuilder().addComponents(btn('tour:join:' + tournament.id, 'اشتراك بالبطولة', ButtonStyle.Success));
+      const announcement = await channel.send({ embeds: [new EmbedBuilder().setColor(0xf1c40f).setTitle('🏆 بطولة الحد التقريبي')
+        .setDescription('💰 رسوم الدخول: **' + fmt(entryFee) + '** كوين\n🥇 جائزة البطل: **' + fmt(prize) + '** كوين\n⏳ يغلق التسجيل <t:' + Math.floor(tournament.endsAt / 1000) + ':R>\n\nاضغط زر الاشتراك للمشاركة. بعد انتهاء التسجيل يوزع البوت اللاعبين عشوائياً، والفائز يتأهل حتى يتحدد البطل.')
+        .setFooter({ text: 'Batoot Casino • خروج المغلوب' })], components: [row] }).catch(() => null);
+      if (!announcement) { delete db.tournaments[tournament.id]; return message.reply('تعذر نشر إعلان البطولة.'); }
+      tournament.announcementId = announcement.id;
+      await save();
+      return message.reply('✅ تم إنشاء بطولة الحد التقريبي ونشر زر الاشتراك في روم البطولات.');
+    }
+    if (cmd === '!cancelcompetition') {
       if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
       if (activeTournament()) return message.reply('توجد بطولة نشطة بالفعل. ألغها أولاً باستخدام `!cancelcompetition`.');
       const days = Number(String(args[1] || '').replace(/[^0-9]/g, ''));
@@ -3309,6 +3432,25 @@ client.on('interactionCreate', async i => {
       return withLock('bot-challenge:' + i.customId.split(':')[1], () => botChallengeSelect(i));
     }
     if (!i.isButton()) return;
+    if (i.customId.startsWith('tour:join:')) {
+      const tournamentId = i.customId.split(':')[2];
+      return withLock('tournament:' + tournamentId, async () => {
+        const tournament = db.tournaments && db.tournaments[tournamentId];
+        if (!tournament || tournament.status !== 'active' || Date.now() >= tournament.endsAt) return ephemeral(i, 'انتهى التسجيل أو البطولة غير متاحة.');
+        if (tournament.participants && tournament.participants[i.user.id]) return ephemeral(i, 'أنت مشترك بالفعل في البطولة.');
+        const wallet = account(i.user.id);
+        if (wallet.coins < tournament.entryFee) return ephemeral(i, 'رصيدك غير كافٍ. رسوم الدخول: ' + fmt(tournament.entryFee));
+        wallet.coins -= tournament.entryFee;
+        tournament.participants = tournament.participants || {};
+        tournament.participants[i.user.id] = { joinedAt: Date.now(), paid: tournament.entryFee };
+        await save();
+        const count = Object.keys(tournament.participants).length;
+        const updated = new EmbedBuilder().setColor(0xf1c40f).setTitle('🏆 بطولة الحد التقريبي')
+          .setDescription('💰 رسوم الدخول: **' + fmt(tournament.entryFee) + '** كوين\n🥇 جائزة البطل: **' + fmt(tournament.prize) + '** كوين\n👥 المشتركين: **' + count + '**\n⏳ يغلق التسجيل <t:' + Math.floor(tournament.endsAt / 1000) + ':R>\n\nاضغط زر الاشتراك للمشاركة.');
+        await i.message.edit({ embeds: [updated], components: i.message.components }).catch(() => {});
+        return ephemeral(i, '✅ تم اشتراكك بالبطولة وخصم **' + fmt(tournament.entryFee) + '** كوين.');
+      });
+    }
     if (i.customId === 'redeem:open') {
       const modal = new ModalBuilder().setCustomId('redeem:modal').setTitle('Redeem Code');
       const codeInput = new TextInputBuilder().setCustomId('code').setLabel('أدخل كود الاسترداد').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(40).setPlaceholder('مثال: BATOOT2026');
