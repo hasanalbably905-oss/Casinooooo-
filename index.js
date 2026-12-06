@@ -8,6 +8,7 @@ const { Probot } = require('discord-probot-transfer');
 const {
   Client, GatewayIntentBits, Partials, EmbedBuilder, ActionRowBuilder,
   ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder,
+  ChannelType, PermissionsBitField,
 } = require('discord.js');
 const { handleGoldenCatalog } = require('./golden-catalog');
 const { handleGoldenSocial } = require('./golden-social');
