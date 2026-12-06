@@ -3324,6 +3324,36 @@ client.on('messageCreate', async message => {
       await refreshPrivateRoomPanel();
       return message.reply('تم تحديث سعر حجز الروم إلى **' + fmt(price) + '** كوين.');
     }
+    if (cmd === '!حذف-جميع-الرتب' || cmd === 'حذف-جميع-الرتب') {
+      if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
+      if (args[1] !== 'تأكيد') {
+        return message.reply('⚠️ هذا الأمر سيحذف **كل الرتب القابلة للحذف** في السيرفر. سيُبقي رتبة @everyone والرتب المُدارة من البوتات والتكاملات والرتب الأعلى من رتبة البوت. قد تتأثر صلاحيات الأعضاء والوصول إلى القنوات.\nللتأكيد اكتب: `!حذف-جميع-الرتب تأكيد`');
+      }
+      if (!message.guild) return message.reply('❌ استخدم الأمر داخل السيرفر.');
+      const me = message.guild.members.me;
+      if (!me || !me.permissions.has(PermissionsBitField.Flags.ManageRoles)) {
+        return message.reply('❌ البوت يحتاج صلاحية Manage Roles لحذف الرتب.');
+      }
+      const notice = await message.channel.send('🗑️ بدأ حذف الرتب القابلة للإدارة بناءً على طلب الأونر...');
+      const roles = await message.guild.roles.fetch();
+      const deletableRoles = [...roles.values()]
+        .filter(role => role && role.id !== message.guild.id && !role.managed && role.editable)
+        .sort((a, b) => b.position - a.position);
+      let deleted = 0, failed = 0;
+      for (const role of deletableRoles) {
+        try {
+          await role.delete('Mass role deletion requested by server owner');
+          deleted++;
+        } catch (error) {
+          failed++;
+          console.error('Role deletion failed:', role.id, error);
+        }
+      }
+      try {
+        await notice.edit('✅ انتهت العملية. تم حذف **' + deleted + '** رتبة، وتعذر حذف **' + failed + '** رتبة بسبب الصلاحيات أو قيود Discord. تم الإبقاء على @everyone والرتب المُدارة.');
+      } catch {}
+      return;
+    }
     if (cmd === '!حذف-جميع-الرومات' || cmd === 'حذف-جميع-الرومات') {
       if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
       if (args[1] !== 'تأكيد') {
