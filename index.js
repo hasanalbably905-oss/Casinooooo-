@@ -3327,8 +3327,7 @@ client.on('messageCreate', async message => {
     if (cmd === '!حذف-جميع-الرومات' || cmd === 'حذف-جميع-الرومات') {
       if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
       if (args[1] !== 'تأكيد') {
-        return message.reply('⚠️ هذا الأمر سيحذف **كل قنوات السيرفر** بما فيها المخفية والتصنيفات والرومات الصوتية.
-للتأكيد اكتب: `!حذف-جميع-الرومات تأكيد`');
+        return message.reply('⚠️ هذا الأمر سيحذف **كل قنوات السيرفر** بما فيها المخفية والتصنيفات والرومات الصوتية.\nللتأكيد اكتب: `!حذف-جميع-الرومات تأكيد`');
       }
       if (!message.guild) return message.reply('❌ استخدم الأمر داخل السيرفر.');
       const me = message.guild.members.me;
