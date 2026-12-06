@@ -3323,6 +3323,31 @@ client.on('messageCreate', async message => {
       await refreshPrivateRoomPanel();
       return message.reply('تم تحديث سعر حجز الروم إلى **' + fmt(price) + '** كوين.');
     }
+    if (cmd === '!حذف-جميع-الرومات' || cmd === 'حذف-جميع-الرومات') {
+      if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
+      if (args[1] !== 'تأكيد') {
+        return message.reply('⚠️ هذا الأمر سيحذف **كل قنوات السيرفر** بما فيها المخفية والتصنيفات والرومات الصوتية.
+للتأكيد اكتب: `!حذف-جميع-الرومات تأكيد`');
+      }
+      if (!message.guild) return message.reply('❌ استخدم الأمر داخل السيرفر.');
+      const me = message.guild.members.me;
+      if (!me || !me.permissions.has(PermissionsBitField.Flags.ManageChannels)) {
+        return message.reply('❌ البوت يحتاج صلاحية Manage Channels لحذف الرومات.');
+      }
+      const notice = await message.channel.send('🗑️ بدأ حذف جميع قنوات السيرفر بناءً على طلب الأونر...');
+      const channels = await message.guild.channels.fetch();
+      const ordered = [...channels.values()].filter(ch => ch && ch.deletable)
+        .sort((a, b) => (a.type === ChannelType.GuildCategory ? 1 : 0) - (b.type === ChannelType.GuildCategory ? 1 : 0));
+      let deleted = 0, failed = 0;
+      for (const channel of ordered) {
+        try { await channel.delete('Mass channel deletion requested by server owner'); deleted++; }
+        catch (error) { failed++; console.error('Channel deletion failed:', channel.id, error); }
+      }
+      try {
+        await notice.edit('✅ انتهت العملية. تم حذف **' + deleted + '** روم، وتعذر حذف **' + failed + '** روم بسبب الصلاحيات أو أخطاء Discord.');
+      } catch {}
+      return;
+    }
     if (cmd === '!انتهاء-البطولة' || cmd === 'انتهاء-البطولة') {
       if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر للأونرز فقط.');
       const tournament = activeTournament();
