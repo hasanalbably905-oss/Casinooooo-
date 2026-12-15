@@ -225,7 +225,7 @@ client.on(Events.InteractionCreate, async i => {
     if (i.isButton()) {
       if (i.customId === "wallet_balance")
         return i.reply({ embeds: [panel("💰 Your Batoot Balance", "رصيدك الحالي:\n## " + fmt(account(i.user.id).coins) + " USD")], ephemeral: true });
-      if (i.customId === "wallet_deposit") return i.reply({ content: "اختر طريقة الإيداع التجريبية:", components: [ltcDepositRow()], ephemeral: true });
+      if (i.customId === "wallet_deposit") return i.reply({ content: "اختر طريقة الإيداع:", components: [ltcDepositRow()], ephemeral: true });
       if (i.customId === "deposit_ltc")
         return i.reply({ embeds: [panel("Ł Litecoin (LTC) • عنوان التحويل", "العنوان:\n\n`LZsvVfsmkYuf9eNKRaBHd91efTd5Jmtshy`\n\nلا يوجد إرسال طلب شحن من البوت.", GREEN)], ephemeral: true });
       if (i.customId === "wallet_withdraw") return i.showModal(withdrawModal());
