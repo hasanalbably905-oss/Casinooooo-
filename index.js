@@ -54,10 +54,10 @@ function account(id) {
 }
 function fmt(n) { return "$" + (Number(n) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function amountOf(v, allowZero = false) {
-  const raw = String(v).replace(/,/g, "").trim();
-  if (!/^\d+$/.test(raw)) return null;
-  const n = Number(raw);
-  return Number.isSafeInteger(n) && (allowZero ? n >= 0 : n > 0) && n <= 1000000000000 ? n : null;
+  const raw = String(v).replace(/[$,\\s]/g, "").trim();
+  if (!/^\\d+(?:\\.\\d{1,2})?$/.test(raw)) return null;
+  const n = Math.round(Number(raw) * 100);
+  return Number.isSafeInteger(n) && (allowZero ? n >= 0 : n > 0) && n <= 100000000000000 ? n : null;
 }
 function isAdmin(interaction) {
   return Boolean(interaction.inGuild() && interaction.member?.roles?.cache?.has(ADMIN_ROLE_ID));
@@ -271,7 +271,7 @@ client.on(Events.InteractionCreate, async i => {
         request.reviewedAt = new Date().toISOString();
         saveDB();
         const user = await client.users.fetch(request.userId).catch(() => null);
-        if (user) await user.send("❌ تم رفض طلب السحب الافتراضي بقيمة " + fmt(request.amount) + " USD. لم يتم خصم أي كوينز من رصيدك.").catch(() => {});
+        if (user) await user.send("❌ تم رفض طلب السحب الافتراضي بقيمة " + fmt(request.amount) + " USD. لم يتم خصم أي مبلغ من رصيدك.").catch(() => {});
         return i.update({ content: "❌ تم رفض الطلب #" + request.id + ". لم يتم خصم رصيد العضو.", embeds: [], components: [] });
       }
       if (i.customId.startsWith("game_")) {
