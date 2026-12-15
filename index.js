@@ -8,7 +8,7 @@ const {
 
 const TOKEN = process.env.DISCORD_TOKEN;
 const WALLET_CHANNEL_ID = process.env.WALLET_CHANNEL_ID || "1582200866008600576";
-const GAMES_CHANNEL_ID = process.env.GAMES_CHANNEL_ID || "1582200694608600576";
+const GAMES_CHANNEL_ID = process.env.GAMES_CHANNEL_ID || "1582200694608236769";
 const OWNER_IDS = new Set((process.env.OWNER_IDS || "").split(",").map(v => v.trim()).filter(Boolean));
 const DB_FILE = path.join(__dirname, "data", "database.json");
 const GREEN = 0x35D65B, RED = 0xD94343;
