@@ -51,9 +51,11 @@ function account(id) {
   return db.users[id];
 }
 function fmt(n) { return Math.floor(n).toLocaleString("en-US"); }
-function amountOf(v) {
-  const n = Number(String(v).replace(/,/g, "").trim());
-  return Number.isSafeInteger(n) && n > 0 && n <= 1000000000000 ? n : null;
+function amountOf(v, allowZero = false) {
+  const raw = String(v).replace(/,/g, "").trim();
+  if (!/^\\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && (allowZero ? n >= 0 : n > 0) && n <= 1000000000000 ? n : null;
 }
 function isAdmin(interaction) {
   return Boolean(interaction.inGuild() && interaction.member?.roles?.cache?.has(ADMIN_ROLE_ID));
