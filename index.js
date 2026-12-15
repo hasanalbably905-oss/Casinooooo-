@@ -250,7 +250,7 @@ client.on(Events.InteractionCreate, async i => {
       if (i.customId.startsWith("withdraw_approve_") || i.customId.startsWith("withdraw_reject_")) {
         if (!isAdmin(i) && !OWNER_IDS.has(i.user.id)) return i.reply({ content: "❌ هذا الإجراء للإدارة فقط.", ephemeral: true });
         const approve = i.customId.startsWith("withdraw_approve_");
-        const requestId = i.customId.slice(approve ? 16 : 15);
+        const requestId = i.customId.slice(approve ? 17 : 16);
         const request = db.withdrawals.find(x => x.id === requestId);
         if (!request || request.status !== "pending") return i.reply({ content: "هذا الطلب غير موجود أو تمت معالجته مسبقاً.", ephemeral: true });
         if (approve) {
