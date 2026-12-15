@@ -6,7 +6,7 @@ const {
   ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle
 } = require("discord.js");
 
-const TOKEN = process.env.DISCORD_TOKEN;
+const TOKEN = (process.env.DISCORD_TOKEN || "").trim();
 const WALLET_CHANNEL_ID = process.env.WALLET_CHANNEL_ID || "1582200866008600576";
 const GAMES_CHANNEL_ID = process.env.GAMES_CHANNEL_ID || "1582200694608236769";
 const ADMIN_ROLE_ID = "1581271220320731196";
@@ -25,8 +25,20 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 function loadDB() {
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   if (!fs.existsSync(DB_FILE)) fs.writeFileSync(DB_FILE, JSON.stringify({ users: {}, topups: [] }, null, 2));
-  try { return JSON.parse(fs.readFileSync(DB_FILE, "utf8")); }
-  catch (e) { console.error("Database parse error:", e); return { users: {}, topups: [] }; }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+    if (!parsed || typeof parsed !== "object" || !parsed.users || typeof parsed.users !== "object" || !Array.isArray(parsed.topups)) {
+      throw new Error("Invalid database structure");
+    }
+    return parsed;
+  } catch (e) {
+    console.error("Database parse/structure error:", e);
+    const backup = DB_FILE + ".corrupt-" + Date.now();
+    try { fs.copyFileSync(DB_FILE, backup); } catch {}
+    const fresh = { users: {}, topups: [] };
+    fs.writeFileSync(DB_FILE, JSON.stringify(fresh, null, 2));
+    return fresh;
+  }
 }
 const db = loadDB();
 function saveDB() {
@@ -136,8 +148,11 @@ function betResult(bet, payout, id) {
     " Coins**\n💎 رصيدك: **" + fmt(account(id).coins) + " Coins**";
 }
 async function beginGame(i, game, bet) {
+  const allowedGames = new Set(["diamond", "towers", "blackjack", "dice", "wheel"]);
+  if (!allowedGames.has(game)) return i.reply({ content: "اللعبة غير معروفة.", ephemeral: true });
   const id = i.user.id;
   if (activeGames.has(id)) return i.reply({ content: "عندك جولة فعالة بالفعل. أكملها أولاً.", ephemeral: true });
+  if (!Number.isSafeInteger(bet) || bet <= 0) return i.reply({ content: "قيمة الرهان غير صالحة.", ephemeral: true });
   if (account(id).coins < bet) return i.reply({ content: "❌ رصيدك غير كافٍ. رصيدك: " + fmt(account(id).coins) + " Coins", ephemeral: true });
   account(id).coins -= bet; saveDB();
 
@@ -208,7 +223,12 @@ client.on(Events.InteractionCreate, async i => {
         if (!isAdmin(i)) return i.reply({ content: "غير مصرح لك.", ephemeral: true });
         return i.showModal(adminModal(i.customId.slice(6)));
       }
-      if (i.customId.startsWith("game_")) return i.showModal(betModal(i.customId.slice(5)));
+      if (i.customId.startsWith("game_")) {
+        const game = i.customId.slice(5);
+        if (!["diamond", "dice", "blackjack", "towers", "wheel"].includes(game))
+          return i.reply({ content: "اللعبة غير متاحة.", ephemeral: true });
+        return i.showModal(betModal(game));
+      }
 
       if (i.customId.startsWith("diamond_")) {
         const [, uid, choiceText] = i.customId.split("_");
@@ -216,7 +236,9 @@ client.on(Events.InteractionCreate, async i => {
         const s = activeGames.get(uid);
         if (!s || s.game !== "diamond") return i.reply({ content: "انتهت الجولة بالفعل.", ephemeral: true });
         activeGames.delete(uid);
-        const choice = Number(choiceText), win = choice === s.diamond, payout = win ? s.bet * 10 : 0;
+        const choice = Number(choiceText);
+        if (!Number.isInteger(choice) || choice < 0 || choice > 15) return i.reply({ content: "اختيار غير صالح.", ephemeral: true });
+        const win = choice === s.diamond, payout = win ? s.bet * 10 : 0;
         if (payout) credit(uid, payout);
         record(uid, win);
         const rows = [];
@@ -242,7 +264,9 @@ client.on(Events.InteractionCreate, async i => {
         const s = activeGames.get(uid);
         if (!s || s.game !== "towers") return i.reply({ content: "انتهت الجولة بالفعل.", ephemeral: true });
         activeGames.delete(uid);
-        const choice=Number(choiceText), win=choice===s.safe, payout=win?Math.floor(s.bet*2.5):0;
+        const choice=Number(choiceText);
+        if (!Number.isInteger(choice) || choice < 0 || choice > 2) return i.reply({ content: "اختيار غير صالح.", ephemeral: true });
+        const win=choice===s.safe, payout=win?Math.floor(s.bet*2.5):0;
         if (payout) credit(uid,payout);
         record(uid,win);
         const row=new ActionRowBuilder().addComponents(...[0,1,2].map(n =>
@@ -290,26 +314,29 @@ client.on(Events.InteractionCreate, async i => {
     if (i.isModalSubmit() && i.customId === "topup_request") {
       const amount=amountOf(i.fields.getTextInputValue("amount"));
       if(!amount) return i.reply({content:"أدخل مبلغاً صحيحاً.",ephemeral:true});
+      await i.deferReply({ ephemeral: true });
       db.topups.unshift({userId:i.user.id,amount,status:"pending",createdAt:new Date().toISOString()});
       db.topups=db.topups.slice(0,300); saveDB();
       for (const adminId of OWNER_IDS) {
         const admin=await client.users.fetch(adminId).catch(()=>null);
         if(admin) await admin.send("📥 طلب شحن كوينز من "+i.user.tag+" ("+i.user.id+")\nالمبلغ: "+fmt(amount)+" Coins\nأضف الرصيد من لوحة Admin بعد المراجعة.").catch(()=>{});
       }
-      return i.reply({content:"✅ تم تسجيل طلب الشحن وإبلاغ الإدارة. الكوينز افتراضية وتضاف بعد موافقة الإدارة.",ephemeral:true});
+      return i.editReply({content:"✅ تم تسجيل طلب الشحن وإبلاغ الإدارة. الكوينز افتراضية وتضاف بعد موافقة الإدارة."});
     }
     if (i.isModalSubmit() && i.customId.startsWith("admin_")) {
       if(!isAdmin(i)) return i.reply({content:"غير مصرح لك.",ephemeral:true});
+      await i.deferReply({ ephemeral: true });
       const action=i.customId.slice(6), uid=i.fields.getTextInputValue("uid").trim(), amount=amountOf(i.fields.getTextInputValue("amount"));
       if(!/^\d{17,20}$/.test(uid)||!amount) return i.reply({content:"تحقق من آيدي العضو والمبلغ.",ephemeral:true});
       const target=await client.users.fetch(uid).catch(()=>null);
-      if(!target) return i.reply({content:"لم أجد هذا المستخدم.",ephemeral:true});
+      if(!target) return i.editReply({content:"لم أجد هذا المستخدم."});
       const u=account(uid);
       if(action==="add") u.coins+=amount;
       else if(action==="remove") u.coins=Math.max(0,u.coins-amount);
       else if(action==="set") u.coins=amount;
+      else return i.editReply({content:"إجراء إداري غير معروف."});
       saveDB();
-      return i.reply({content:"✅ تم تحديث محفظة "+target.tag+"\nالرصيد الحالي: **"+fmt(u.coins)+" Coins**",ephemeral:true});
+      return i.editReply({content:"✅ تم تحديث محفظة "+target.tag+"\nالرصيد الحالي: **"+fmt(u.coins)+" Coins**"});
     }
   } catch(e) {
     console.error("Interaction error:",e);
@@ -318,4 +345,7 @@ client.on(Events.InteractionCreate, async i => {
   }
 });
 
-client.login(TOKEN);
+client.login(TOKEN).catch(error => {
+  console.error("Discord login failed. Check the DISCORD_TOKEN environment variable in your hosting panel.", error?.message || error);
+  process.exitCode = 1;
+});
