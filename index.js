@@ -21,6 +21,7 @@ if (!TOKEN) {
 }
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+client.on("error", error => console.error("Discord client error:", error));
 
 function loadDB() {
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
@@ -185,7 +186,7 @@ async function beginGame(i, game, bet) {
     for (let r = 0; r < 4; r++) {
       const row = new ActionRowBuilder();
       for (let c = 0; c < 4; c++) row.addComponents(new ButtonBuilder()
-        .setCustomId("diamond_" + id + "_" + (r * 4 + c)).setLabel("　").setStyle(ButtonStyle.Success));
+        .setCustomId("diamond_" + id + "_" + (r * 4 + c)).setLabel(String(r * 4 + c + 1)).setStyle(ButtonStyle.Success));
       rows.push(row);
     }
     return i.reply({ embeds: [panel("💎 Find the Diamond", "اختر خانة واحدة من أصل 16. توجد ماسة واحدة مخفية!\nرهانك: **" + fmt(bet) + " Coins**")], components: rows, ephemeral: true });
