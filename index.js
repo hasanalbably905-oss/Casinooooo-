@@ -54,7 +54,7 @@ function account(id) {
 function fmt(n) { return Math.floor(n).toLocaleString("en-US"); }
 function amountOf(v, allowZero = false) {
   const raw = String(v).replace(/,/g, "").trim();
-  if (!/^\\d+$/.test(raw)) return null;
+  if (!/^\d+$/.test(raw)) return null;
   const n = Number(raw);
   return Number.isSafeInteger(n) && (allowZero ? n >= 0 : n > 0) && n <= 1000000000000 ? n : null;
 }
