@@ -1,18 +1,9 @@
 {
-  "name": "batoot-casino",
-  "version": "2.0.0",
-  "private": true,
-  "description": "Batoot Casino Discord bot",
+  "name": "batoot-casino-v3",
+  "version": "3.0.0",
+  "description": "Batoot Casino interactive Discord bot",
   "main": "index.js",
-  "scripts": {
-    "start": "node index.js"
-  },
-  "engines": {
-    "node": ">=18.17.0"
-  },
-  "dependencies": {
-    "discord.js": "^14.16.3",
-    "dotenv": "^16.4.5",
-    "discord-probot-transfer": "0.0.9"
-  }
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=18.18.0" },
+  "dependencies": { "discord.js": "^14.19.3", "dotenv": "^16.4.7" }
 }
