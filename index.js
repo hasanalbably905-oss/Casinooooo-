@@ -24,18 +24,19 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
 function loadDB() {
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
-  if (!fs.existsSync(DB_FILE)) fs.writeFileSync(DB_FILE, JSON.stringify({ users: {}, topups: [] }, null, 2));
+  if (!fs.existsSync(DB_FILE)) fs.writeFileSync(DB_FILE, JSON.stringify({ users: {}, topups: [], withdrawals: [] }, null, 2));
   try {
     const parsed = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
     if (!parsed || typeof parsed !== "object" || !parsed.users || typeof parsed.users !== "object" || !Array.isArray(parsed.topups)) {
       throw new Error("Invalid database structure");
     }
+    if (!Array.isArray(parsed.withdrawals)) parsed.withdrawals = [];
     return parsed;
   } catch (e) {
     console.error("Database parse/structure error:", e);
     const backup = DB_FILE + ".corrupt-" + Date.now();
     try { fs.copyFileSync(DB_FILE, backup); } catch {}
-    const fresh = { users: {}, topups: [] };
+    const fresh = { users: {}, topups: [], withdrawals: [] };
     fs.writeFileSync(DB_FILE, JSON.stringify(fresh, null, 2));
     return fresh;
   }
@@ -130,6 +131,25 @@ function topupModal() {
   modal.addComponents(new ActionRowBuilder().addComponents(amount));
   return modal;
 }
+function withdrawModal() {
+  const modal = new ModalBuilder().setCustomId("withdraw_request").setTitle("📤 طلب سحب كوينز افتراضي");
+  const amount = new TextInputBuilder().setCustomId("amount").setLabel("عدد الكوينز المطلوبة")
+    .setPlaceholder("مثال: 50000").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(16);
+  modal.addComponents(new ActionRowBuilder().addComponents(amount));
+  return modal;
+}
+function ltcDepositRow() {
+  return new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("deposit_ltc").setLabel("Litecoin (LTC)").setStyle(ButtonStyle.Success));
+}
+function depositContinueRow() {
+  return new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("deposit_continue").setLabel("إرسال طلب شحن").setStyle(ButtonStyle.Primary));
+}
+function withdrawReviewRow(id) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("withdraw_approve_" + id).setLabel("موافقة").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId("withdraw_reject_" + id).setLabel("رفض").setStyle(ButtonStyle.Danger)
+  );
+}
 function adminRow() {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("admin_add").setLabel("➕ Add Coins").setStyle(ButtonStyle.Success),
@@ -214,9 +234,11 @@ client.on(Events.InteractionCreate, async i => {
     if (i.isButton()) {
       if (i.customId === "wallet_balance")
         return i.reply({ embeds: [panel("💰 Your Batoot Balance", "رصيدك الحالي:\n## " + fmt(account(i.user.id).coins) + " Coins")], ephemeral: true });
-      if (i.customId === "wallet_deposit") return i.showModal(topupModal());
-      if (i.customId === "wallet_withdraw")
-        return i.reply({ content: "كوينز Batoot نقاط افتراضية للألعاب فقط، ولا تمثل أموالاً حقيقية أو قابلة للسحب النقدي.", ephemeral: true });
+      if (i.customId === "wallet_deposit") return i.reply({ content: "اختر طريقة الإيداع التجريبية:", components: [ltcDepositRow()], ephemeral: true });
+      if (i.customId === "deposit_ltc")
+        return i.reply({ embeds: [panel("Ł Litecoin (LTC) • عنوان تجريبي", "العنوان التجريبي:\n\n`LZsvVfsmkYuf9eNKRaBHd91efTd5Jmtshy`\n\n⚠️ هذا عنوان تجريبي للعرض فقط. لا ترسل إليه أي عملة حقيقية؛ ليس محفظة فعلية ولا يستقبل تحويلات.")], components: [depositContinueRow()], ephemeral: true });
+      if (i.customId === "deposit_continue") return i.showModal(topupModal());
+      if (i.customId === "wallet_withdraw") return i.showModal(withdrawModal());
       if (i.customId === "wallet_admin") {
         if (!isAdmin(i)) return i.reply({ content: "❌ لوحة الإدارة للمخولين فقط.", ephemeral: true });
         return i.reply({ content: "⚙️ **Coin Control Panel**", components: [adminRow()], ephemeral: true });
@@ -224,6 +246,32 @@ client.on(Events.InteractionCreate, async i => {
       if (["admin_add","admin_remove","admin_set"].includes(i.customId)) {
         if (!isAdmin(i)) return i.reply({ content: "غير مصرح لك.", ephemeral: true });
         return i.showModal(adminModal(i.customId.slice(6)));
+      }
+      if (i.customId.startsWith("withdraw_approve_") || i.customId.startsWith("withdraw_reject_")) {
+        if (!isAdmin(i) && !OWNER_IDS.has(i.user.id)) return i.reply({ content: "❌ هذا الإجراء للإدارة فقط.", ephemeral: true });
+        const approve = i.customId.startsWith("withdraw_approve_");
+        const requestId = i.customId.slice(approve ? 16 : 15);
+        const request = db.withdrawals.find(x => x.id === requestId);
+        if (!request || request.status !== "pending") return i.reply({ content: "هذا الطلب غير موجود أو تمت معالجته مسبقاً.", ephemeral: true });
+        if (approve) {
+          const u = account(request.userId);
+          if (u.coins < request.amount) return i.reply({ content: "❌ رصيد العضو لم يعد كافياً. لم يتم اعتماد الطلب.", ephemeral: true });
+          u.coins -= request.amount;
+          request.status = "approved";
+          request.reviewedBy = i.user.id;
+          request.reviewedAt = new Date().toISOString();
+          saveDB();
+          const user = await client.users.fetch(request.userId).catch(() => null);
+          if (user) await user.send("✅ تمت الموافقة على طلبك الافتراضي بقيمة " + fmt(request.amount) + " Coins. تم خصمها من رصيد ألعابك؛ لا يوجد تحويل مالي حقيقي.").catch(() => {});
+          return i.update({ content: "✅ تمت الموافقة على الطلب #" + request.id + " وخصم الكوينز الافتراضية من رصيد العضو.", embeds: [], components: [] });
+        }
+        request.status = "rejected";
+        request.reviewedBy = i.user.id;
+        request.reviewedAt = new Date().toISOString();
+        saveDB();
+        const user = await client.users.fetch(request.userId).catch(() => null);
+        if (user) await user.send("❌ تم رفض طلب السحب الافتراضي بقيمة " + fmt(request.amount) + " Coins. لم يتم خصم أي كوينز من رصيدك.").catch(() => {});
+        return i.update({ content: "❌ تم رفض الطلب #" + request.id + ". لم يتم خصم رصيد العضو.", embeds: [], components: [] });
       }
       if (i.customId.startsWith("game_")) {
         const game = i.customId.slice(5);
@@ -324,6 +372,24 @@ client.on(Events.InteractionCreate, async i => {
         if(admin) await admin.send("📥 طلب شحن كوينز من "+i.user.tag+" ("+i.user.id+")\nالمبلغ: "+fmt(amount)+" Coins\nأضف الرصيد من لوحة Admin بعد المراجعة.").catch(()=>{});
       }
       return i.editReply({content:"✅ تم تسجيل طلب الشحن وإبلاغ الإدارة. الكوينز افتراضية وتضاف بعد موافقة الإدارة."});
+    }
+    if (i.isModalSubmit() && i.customId === "withdraw_request") {
+      const amount = amountOf(i.fields.getTextInputValue("amount"));
+      if (!amount) return i.reply({ content: "أدخل مبلغاً صحيحاً أكبر من صفر.", ephemeral: true });
+      const balance = account(i.user.id).coins;
+      if (balance < amount) return i.reply({ content: "❌ رصيدك غير كافٍ. رصيدك الحالي: " + fmt(balance) + " Coins.", ephemeral: true });
+      await i.deferReply({ ephemeral: true });
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      db.withdrawals.unshift({ id, userId: i.user.id, amount, status: "pending", createdAt: new Date().toISOString() });
+      db.withdrawals = db.withdrawals.slice(0, 300);
+      saveDB();
+      const notice = "📤 طلب سحب افتراضي جديد\nالعضو: " + i.user.tag + " (" + i.user.id + ")\nالمبلغ: " + fmt(amount) + " Coins\nالرصيد: " + fmt(balance) + " Coins\nالحالة: قيد المراجعة\nلا يوجد تحويل Litecoin حقيقي.";
+      let notified = false;
+      for (const adminId of OWNER_IDS) {
+        const admin = await client.users.fetch(adminId).catch(() => null);
+        if (admin) await admin.send({ content: notice, components: [withdrawReviewRow(id)] }).then(() => { notified = true; }).catch(() => {});
+      }
+      return i.editReply({ content: notified ? "✅ تم تسجيل طلبك وإرساله للإدارة. لم يتم خصم الكوينز بعد." : "⚠️ تم تسجيل طلبك، لكن تعذر إرسال إشعار للإدارة. تواصل معهم مباشرة." });
     }
     if (i.isModalSubmit() && i.customId.startsWith("admin_")) {
       if(!isAdmin(i)) return i.reply({content:"غير مصرح لك.",ephemeral:true});
