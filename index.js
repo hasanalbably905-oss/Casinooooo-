@@ -9,6 +9,7 @@ const {
 const TOKEN = process.env.DISCORD_TOKEN;
 const WALLET_CHANNEL_ID = process.env.WALLET_CHANNEL_ID || "1582200866008600576";
 const GAMES_CHANNEL_ID = process.env.GAMES_CHANNEL_ID || "1582200694608236769";
+const ADMIN_ROLE_ID = "1581271220320731196";
 const OWNER_IDS = new Set((process.env.OWNER_IDS || "").split(",").map(v => v.trim()).filter(Boolean));
 const DB_FILE = path.join(__dirname, "data", "database.json");
 const GREEN = 0x35D65B, RED = 0xD94343;
@@ -42,7 +43,9 @@ function amountOf(v) {
   const n = Number(String(v).replace(/,/g, "").trim());
   return Number.isSafeInteger(n) && n > 0 && n <= 1000000000000 ? n : null;
 }
-function isAdmin(id) { return OWNER_IDS.has(id); }
+function isAdmin(interaction) {
+  return Boolean(interaction.inGuild() && interaction.member?.roles?.cache?.has(ADMIN_ROLE_ID));
+}
 function panel(title, description, color = GREEN) {
   return new EmbedBuilder().setColor(color).setTitle(title).setDescription(description)
     .setFooter({ text: "Batoot Casino • Virtual Coins Only" }).setTimestamp();
@@ -198,11 +201,11 @@ client.on(Events.InteractionCreate, async i => {
       if (i.customId === "wallet_withdraw")
         return i.reply({ content: "كوينز Batoot نقاط افتراضية للألعاب فقط، ولا تمثل أموالاً حقيقية أو قابلة للسحب النقدي.", ephemeral: true });
       if (i.customId === "wallet_admin") {
-        if (!isAdmin(i.user.id)) return i.reply({ content: "❌ لوحة الإدارة للمخولين فقط.", ephemeral: true });
+        if (!isAdmin(i)) return i.reply({ content: "❌ لوحة الإدارة للمخولين فقط.", ephemeral: true });
         return i.reply({ content: "⚙️ **Coin Control Panel**", components: [adminRow()], ephemeral: true });
       }
       if (["admin_add","admin_remove","admin_set"].includes(i.customId)) {
-        if (!isAdmin(i.user.id)) return i.reply({ content: "غير مصرح لك.", ephemeral: true });
+        if (!isAdmin(i)) return i.reply({ content: "غير مصرح لك.", ephemeral: true });
         return i.showModal(adminModal(i.customId.slice(6)));
       }
       if (i.customId.startsWith("game_")) return i.showModal(betModal(i.customId.slice(5)));
@@ -296,7 +299,7 @@ client.on(Events.InteractionCreate, async i => {
       return i.reply({content:"✅ تم تسجيل طلب الشحن وإبلاغ الإدارة. الكوينز افتراضية وتضاف بعد موافقة الإدارة.",ephemeral:true});
     }
     if (i.isModalSubmit() && i.customId.startsWith("admin_")) {
-      if(!isAdmin(i.user.id)) return i.reply({content:"غير مصرح لك.",ephemeral:true});
+      if(!isAdmin(i)) return i.reply({content:"غير مصرح لك.",ephemeral:true});
       const action=i.customId.slice(6), uid=i.fields.getTextInputValue("uid").trim(), amount=amountOf(i.fields.getTextInputValue("amount"));
       if(!/^\d{17,20}$/.test(uid)||!amount) return i.reply({content:"تحقق من آيدي العضو والمبلغ.",ephemeral:true});
       const target=await client.users.fetch(uid).catch(()=>null);
