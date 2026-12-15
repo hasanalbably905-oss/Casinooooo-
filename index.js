@@ -54,8 +54,8 @@ function account(id) {
 }
 function fmt(n) { return "$" + (Number(n) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function amountOf(v, allowZero = false) {
-  const raw = String(v).replace(/[$,\\s]/g, "").trim();
-  if (!/^\\d+(?:\\.\\d{1,2})?$/.test(raw)) return null;
+  const raw = String(v).replace(/[$,\s]/g, "").trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) return null;
   const n = Math.round(Number(raw) * 100);
   return Number.isSafeInteger(n) && (allowZero ? n >= 0 : n > 0) && n <= 100000000000000 ? n : null;
 }
@@ -396,7 +396,7 @@ client.on(Events.InteractionCreate, async i => {
       if(!isAdmin(i)) return i.reply({content:"غير مصرح لك.",ephemeral:true});
       await i.deferReply({ ephemeral: true });
       const action=i.customId.slice(6), uid=i.fields.getTextInputValue("uid").trim(), amount=amountOf(i.fields.getTextInputValue("amount"));
-      if(!/^\d{17,20}$/.test(uid)||!amount) return i.reply({content:"تحقق من آيدي العضو والمبلغ.",ephemeral:true});
+      if(!/^\d{17,20}$/.test(uid)||!amount) return i.editReply({content:"تحقق من آيدي العضو والمبلغ."});
       const target=await client.users.fetch(uid).catch(()=>null);
       if(!target) return i.editReply({content:"لم أجد هذا المستخدم."});
       const u=account(uid);
