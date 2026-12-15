@@ -68,7 +68,7 @@ function panel(title, description, color = GREEN) {
 }
 function walletEmbed() {
   return new EmbedBuilder().setColor(GREEN).setTitle("💰 Your Batoot Wallet")
-    .setDescription("اشحن رصيدك الافتراضي بالدولار من إدارة Batoot، واستخدمه في جميع الألعاب.\n\n🔒 **محفظتك خاصة** — رصيدك يظهر لك وحدك عند الضغط على Balance.")
+    .setDescription("اشحن رصيدك بالدولار من محفضه اليتكوينBatoot، واستخدمه في جميع الألعاب.\n\n🔒 **محفظتك خاصة** — رصيدك يظهر لك وحدك عند الضغط على Balance.")
     .setFooter({ text: "Batoot Casino • Private Wallet" });
 }
 function walletRow() {
@@ -133,7 +133,7 @@ function topupModal() {
   return modal;
 }
 function withdrawModal() {
-  const modal = new ModalBuilder().setCustomId("withdraw_request").setTitle("📤 طلب سحب بالدولار الافتراضي");
+  const modal = new ModalBuilder().setCustomId("withdraw_request").setTitle("📤 طلب سحب بالدولار");
   const amount = new TextInputBuilder().setCustomId("amount").setLabel("المبلغ بالدولار (USD)")
     .setPlaceholder("مثال: 50.00").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(16);
   modal.addComponents(new ActionRowBuilder().addComponents(amount));
@@ -237,7 +237,7 @@ client.on(Events.InteractionCreate, async i => {
         return i.reply({ embeds: [panel("💰 Your Batoot Balance", "رصيدك الحالي:\n## " + fmt(account(i.user.id).coins) + " USD")], ephemeral: true });
       if (i.customId === "wallet_deposit") return i.reply({ content: "اختر طريقة الإيداع التجريبية:", components: [ltcDepositRow()], ephemeral: true });
       if (i.customId === "deposit_ltc")
-        return i.reply({ embeds: [panel("Ł Litecoin (LTC) • عنوان تجريبي", "العنوان التجريبي:\n\n`LZsvVfsmkYuf9eNKRaBHd91efTd5Jmtshy`\n\n⚠️ هذا عنوان تجريبي للعرض فقط. لا ترسل إليه أي عملة حقيقية؛ ليس محفظة فعلية ولا يستقبل تحويلات.")], components: [depositContinueRow()], ephemeral: true });
+        return i.reply({ embeds: [panel("Ł Litecoin (LTC) • عنوان التحويل ", "العنوان حقيقي:\n\n`LZsvVfsmkYuf9eNKRaBHd91efTd5Jmtshy`\n\n⚠️ هذا عنوان حقيقي يستقبل تحويلات.")], components: [depositContinueRow()], ephemeral: true });
       if (i.customId === "deposit_continue") return i.showModal(topupModal());
       if (i.customId === "wallet_withdraw") return i.showModal(withdrawModal());
       if (i.customId === "wallet_admin") {
@@ -263,7 +263,7 @@ client.on(Events.InteractionCreate, async i => {
           request.reviewedAt = new Date().toISOString();
           saveDB();
           const user = await client.users.fetch(request.userId).catch(() => null);
-          if (user) await user.send("✅ تمت الموافقة على طلبك الافتراضي بقيمة " + fmt(request.amount) + " USD. تم خصمها من رصيد ألعابك؛ لا يوجد تحويل مالي حقيقي.").catch(() => {});
+          if (user) await user.send("✅ تمت الموافقة على طلبك الافتراضي بقيمة " + fmt(request.amount) + " USD. تم خصمها من رصيدك؛ .").catch(() => {});
           return i.update({ content: "✅ تمت الموافقة على الطلب #" + request.id + " وخصم الرصيد الافتراضي من رصيد العضو.", embeds: [], components: [] });
         }
         request.status = "rejected";
@@ -271,7 +271,7 @@ client.on(Events.InteractionCreate, async i => {
         request.reviewedAt = new Date().toISOString();
         saveDB();
         const user = await client.users.fetch(request.userId).catch(() => null);
-        if (user) await user.send("❌ تم رفض طلب السحب الافتراضي بقيمة " + fmt(request.amount) + " USD. لم يتم خصم أي مبلغ من رصيدك.").catch(() => {});
+        if (user) await user.send("❌ تم رفض طلب السحب بقيمة " + fmt(request.amount) + " USD. لم يتم خصم أي مبلغ من رصيدك.").catch(() => {});
         return i.update({ content: "❌ تم رفض الطلب #" + request.id + ". لم يتم خصم رصيد العضو.", embeds: [], components: [] });
       }
       if (i.customId.startsWith("game_")) {
@@ -372,7 +372,7 @@ client.on(Events.InteractionCreate, async i => {
         const admin=await client.users.fetch(adminId).catch(()=>null);
         if(admin) await admin.send("📥 طلب شحن بالدولار من "+i.user.tag+" ("+i.user.id+")\nالمبلغ: "+fmt(amount)+" USD\nأضف الرصيد من لوحة Admin بعد المراجعة.").catch(()=>{});
       }
-      return i.editReply({content:"✅ تم تسجيل طلب الشحن وإبلاغ الإدارة. الرصيد بالدولار افتراضي ويضاف بعد موافقة الإدارة."});
+      return i.editReply({content:"✅ تم تسجيل طلب الشحن وإبلاغ الإدارة. الرصيد بالدولار ويضاف بعد موافقة الإدارة."});
     }
     if (i.isModalSubmit() && i.customId === "withdraw_request") {
       const amount = amountOf(i.fields.getTextInputValue("amount"));
@@ -384,7 +384,7 @@ client.on(Events.InteractionCreate, async i => {
       db.withdrawals.unshift({ id, userId: i.user.id, amount, status: "pending", createdAt: new Date().toISOString() });
       db.withdrawals = db.withdrawals.slice(0, 300);
       saveDB();
-      const notice = "📤 طلب سحب افتراضي جديد\nالعضو: " + i.user.tag + " (" + i.user.id + ")\nالمبلغ: " + fmt(amount) + " USD\nالرصيد: " + fmt(balance) + " USD\nالحالة: قيد المراجعة\nلا يوجد تحويل Litecoin حقيقي.";
+      const notice = "📤 طلب سحب جديد\nالعضو: " + i.user.tag + " (" + i.user.id + ")\nالمبلغ: " + fmt(amount) + " USD\nالرصيد: " + fmt(balance) + " USD\nالحالة: قيد المراجعة\nلا يوجد تحويل Litecoin حقيقي.";
       let notified = false;
       for (const adminId of OWNER_IDS) {
         const admin = await client.users.fetch(adminId).catch(() => null);
