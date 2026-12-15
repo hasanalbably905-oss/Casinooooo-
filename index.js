@@ -68,7 +68,7 @@ function panel(title, description, color = GREEN) {
 }
 function walletEmbed() {
   return new EmbedBuilder().setColor(GREEN).setTitle("💰 Your Batoot Wallet")
-    .setDescription("اشحن رصيدك بالدولار من محفضه اليتكوينBatoot، واستخدمه في جميع الألعاب.\n\n🔒 **محفظتك خاصة** — رصيدك يظهر لك وحدك عند الضغط على Balance.")
+    .setDescription("اعرض عنوان Litecoin للإيداع.\n\n🔒 **محفظتك خاصة** — رصيدك يظهر لك وحدك عند الضغط على Balance.")
     .setFooter({ text: "Batoot Casino • Private Wallet" });
 }
 function walletRow() {
@@ -125,13 +125,6 @@ function adminModal(action) {
   modal.addComponents(new ActionRowBuilder().addComponents(uid), new ActionRowBuilder().addComponents(amount));
   return modal;
 }
-function topupModal() {
-  const modal = new ModalBuilder().setCustomId("topup_request").setTitle("📥 طلب شحن بالدولار");
-  const amount = new TextInputBuilder().setCustomId("amount").setLabel("المبلغ بالدولار (USD)")
-    .setPlaceholder("مثال: 50.00").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(16);
-  modal.addComponents(new ActionRowBuilder().addComponents(amount));
-  return modal;
-}
 function withdrawModal() {
   const modal = new ModalBuilder().setCustomId("withdraw_request").setTitle("📤 طلب سحب بالدولار");
   const amount = new TextInputBuilder().setCustomId("amount").setLabel("المبلغ بالدولار (USD)")
@@ -141,9 +134,6 @@ function withdrawModal() {
 }
 function ltcDepositRow() {
   return new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("deposit_ltc").setLabel("Litecoin (LTC)").setStyle(ButtonStyle.Success));
-}
-function depositContinueRow() {
-  return new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("deposit_continue").setLabel("إرسال طلب شحن").setStyle(ButtonStyle.Primary));
 }
 function withdrawReviewRow(id) {
   return new ActionRowBuilder().addComponents(
@@ -237,8 +227,7 @@ client.on(Events.InteractionCreate, async i => {
         return i.reply({ embeds: [panel("💰 Your Batoot Balance", "رصيدك الحالي:\n## " + fmt(account(i.user.id).coins) + " USD")], ephemeral: true });
       if (i.customId === "wallet_deposit") return i.reply({ content: "اختر طريقة الإيداع التجريبية:", components: [ltcDepositRow()], ephemeral: true });
       if (i.customId === "deposit_ltc")
-        return i.reply({ embeds: [panel("Ł Litecoin (LTC) • عنوان التحويل ", "العنوان حقيقي:\n\n`LZsvVfsmkYuf9eNKRaBHd91efTd5Jmtshy`\n\n⚠️ هذا عنوان حقيقي يستقبل تحويلات.")], components: [depositContinueRow()], ephemeral: true });
-      if (i.customId === "deposit_continue") return i.showModal(topupModal());
+        return i.reply({ embeds: [panel("Ł Litecoin (LTC) • عنوان التحويل", "العنوان:\n\n`LZsvVfsmkYuf9eNKRaBHd91efTd5Jmtshy`\n\nلا يوجد إرسال طلب شحن من البوت.", GREEN)], ephemeral: true });
       if (i.customId === "wallet_withdraw") return i.showModal(withdrawModal());
       if (i.customId === "wallet_admin") {
         if (!isAdmin(i)) return i.reply({ content: "❌ لوحة الإدارة للمخولين فقط.", ephemeral: true });
@@ -361,18 +350,6 @@ client.on(Events.InteractionCreate, async i => {
       const game=i.customId.slice(4), bet=amountOf(i.fields.getTextInputValue("amount"));
       if(!bet) return i.reply({content:"أدخل مبلغاً صحيحاً أكبر من صفر.",ephemeral:true});
       return beginGame(i,game,bet);
-    }
-    if (i.isModalSubmit() && i.customId === "topup_request") {
-      const amount=amountOf(i.fields.getTextInputValue("amount"));
-      if(!amount) return i.reply({content:"أدخل مبلغاً صحيحاً.",ephemeral:true});
-      await i.deferReply({ ephemeral: true });
-      db.topups.unshift({userId:i.user.id,amount,status:"pending",createdAt:new Date().toISOString()});
-      db.topups=db.topups.slice(0,300); saveDB();
-      for (const adminId of OWNER_IDS) {
-        const admin=await client.users.fetch(adminId).catch(()=>null);
-        if(admin) await admin.send("📥 طلب شحن بالدولار من "+i.user.tag+" ("+i.user.id+")\nالمبلغ: "+fmt(amount)+" USD\nأضف الرصيد من لوحة Admin بعد المراجعة.").catch(()=>{});
-      }
-      return i.editReply({content:"✅ تم تسجيل طلب الشحن وإبلاغ الإدارة. الرصيد بالدولار ويضاف بعد موافقة الإدارة."});
     }
     if (i.isModalSubmit() && i.customId === "withdraw_request") {
       const amount = amountOf(i.fields.getTextInputValue("amount"));
