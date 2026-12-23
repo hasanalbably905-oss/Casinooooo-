@@ -3134,6 +3134,8 @@ async function redeemCodeSubmit(i) {
   await save();
   return i.editReply('🎉 **تم استرداد الكود بنجاح!**\nتمت إضافة **' + fmt(entry.reward) + '** كوين إلى رصيدك.');
 }
+const pendingDeleteAllRooms = new Map();
+
 client.on('messageCreate', async message => {
   if (!message.guild || message.author.bot) return;
   if (CFG.guild && message.guild.id !== CFG.guild) return;
@@ -3147,6 +3149,35 @@ client.on('messageCreate', async message => {
   const args = text.split(/\s+/);
   const cmd = args[0].toLowerCase();
   try {
+    if (['مسح-جميع-الرومات', 'مسح_جميع_الرومات'].includes(cmd)) {
+      if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر مخصص للأونرز فقط.');
+      const channels = await message.guild.channels.fetch().catch(() => null);
+      if (!channels) return message.reply('❌ تعذر جلب قائمة الرومات. تأكد من صلاحيات البوت.');
+      pendingDeleteAllRooms.set(message.author.id, { guildId: message.guild.id, channelId: message.channel.id, expiresAt: Date.now() + 30000 });
+      return message.reply('⚠️ **تحذير: سيتم حذف جميع قنوات السيرفر، بما فيها الرومات الصوتية والتصنيفات.**\nللتأكيد خلال 30 ثانية اكتب: `تأكيد-مسح-الرومات`\nلإلغاء العملية، لا تكتب أمر التأكيد.');
+    }
+
+    if (cmd === 'تأكيد-مسح-الرومات') {
+      if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر مخصص للأونرز فقط.');
+      const pending = pendingDeleteAllRooms.get(message.author.id);
+      if (!pending || pending.guildId !== message.guild.id || pending.channelId !== message.channel.id || Date.now() > pending.expiresAt) {
+        pendingDeleteAllRooms.delete(message.author.id);
+        return message.reply('❌ لا توجد عملية حذف معلقة. اكتب `مسح-جميع-الرومات` أولاً.');
+      }
+      pendingDeleteAllRooms.delete(message.author.id);
+      const channels = await message.guild.channels.fetch().catch(() => null);
+      if (!channels) return message.reply('❌ تعذر جلب الرومات. لم يتم حذف أي روم.');
+      const ordered = [...channels.values()].sort((a, b) => Number(a.type === ChannelType.GuildCategory) - Number(b.type === ChannelType.GuildCategory));
+      let deleted = 0;
+      let failed = 0;
+      for (const channel of ordered) {
+        try { await channel.delete('Mass channel deletion confirmed by server owner'); deleted += 1; }
+        catch (error) { failed += 1; console.error('Could not delete channel ' + channel.id + ':', error.message); }
+      }
+      const report = '✅ انتهت العملية. تم حذف **' + deleted + '** روم.' + (failed ? '\n⚠️ تعذر حذف **' + failed + '** روم بسبب الصلاحيات أو قيود Discord.' : '');
+      await message.author.send(report).catch(() => {});
+      return;
+    }
     if (['te', 'تعديل-الحد', 'تعديل-رقم-الحد'].includes(cmd)) {
       if (!admin(message.author.id)) return message.reply('❌ هذا الأمر للإدارة فقط.');
       const target = message.mentions.users.first();
