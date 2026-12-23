@@ -2199,10 +2199,26 @@ async function challenge(message, args) {
       ? 'تم تغيير إعداد استقبال التحديات إلى عام.'
       : 'تم تغيير إعداد استقبال التحديات إلى الأصدقاء فقط.');
   }
-  if (!args[1]) return message.reply('عذراً ولكن يبدو أنك لم تقم بتحديد لاعب حتي تلعب .');
-  const user = await targetUser(message, args[1]);
-  const bet = amountOf(args[2]);
-  if (!user || user.bot || user.id === message.author.id || !bet) return message.reply('الاستخدام: تحدي @العضو المبلغ');
+  let user = null;
+  let bet = null;
+  let allInReplyChallenge = false;
+  if (String(args[1] || '').toLowerCase() === 'ل') {
+    const stakeMode = String(args[2] || '').toLowerCase();
+    if (!['فل', 'نص'].includes(stakeMode)) return message.reply('الاستخدام: رد على رسالة العضو واكتب: `تحدي ل فل` أو `تحدي ل نص`');
+    if (!message.reference || !message.reference.messageId) return message.reply('لازم ترد على رسالة العضو أولاً، ثم تكتب `تحدي ل فل` أو `تحدي ل نص`.');
+    const replied = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
+    if (!replied || !replied.author || replied.author.bot || replied.author.id === message.author.id) return message.reply('ما قدرت أحدد عضو صالح من الرسالة التي رددت عليها.');
+    user = replied.author;
+    const lowerBalance = Math.min(account(message.author.id).coins, account(user.id).coins);
+    bet = stakeMode === 'فل' ? lowerBalance : Math.floor(lowerBalance / 2);
+    if (bet < 1) return message.reply('رصيد أحد اللاعبين غير كافٍ لهذا التحدي.');
+    allInReplyChallenge = true;
+  } else {
+    if (!args[1]) return message.reply('عذراً ولكن يبدو أنك لم تقم بتحديد لاعب حتي تلعب .');
+    user = await targetUser(message, args[1]);
+    bet = amountOf(args[2]);
+  }
+  if (!user || user.bot || user.id === message.author.id || !bet) return message.reply('الاستخدام: تحدي @العضو المبلغ أو بالرد: تحدي ل فل / تحدي ل نص');
   if (bet > Math.floor(Number.MAX_SAFE_INTEGER / 2)) return message.reply('قيمة الرهان أكبر من الحد الآمن.');
   if (active(message.author.id) || active(user.id)) return message.reply('أحد اللاعبين لديه تحدٍ لم ينتهِ بعد.');
   const challengerData = account(message.author.id);
@@ -2219,9 +2235,10 @@ async function challenge(message, args) {
   if (account(user.id).coins < bet) return message.reply('❎ **ليس لدى صديقك ما يكفي للتحدي على ' + fmt(bet) + '**');
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   const g = db.games[id] = {
-    id, p1: message.author.id, p2: user.id, bet, status: 'pending',
+    id, p1: message.author.id, p2: user.id, bet,
+    status: allInReplyChallenge ? 'awaiting_accept' : 'pending',
+    accepted: false, allInReplyChallenge,
     escrow: false, channel: challengeChannel.id, message: null, mode: null,
-    // Give the challenger enough time to choose a game; acceptance still uses CFG.inviteMs.
     expires: Date.now() + 5 * 60 * 1000, created: Date.now(),
   };
   const embed = new EmbedBuilder()
@@ -2230,11 +2247,11 @@ async function challenge(message, args) {
       name: message.author.tag,
       iconURL: message.author.displayAvatarURL({ dynamic: true }),
     })
-    .setTitle('🎮 اختر نوع اللعبة التي تود اللعب بها!')
+    .setTitle(allInReplyChallenge ? '🎮 دعوة تحدي جديدة' : '🎮 اختر نوع اللعبة التي تود اللعب بها!')
     .setDescription(
       '> 🧑‍💻 **العضو الذي قمت بتحديده:** ' + user.toString() +
-      '\n> 💰 **المبلغ الذي قمت بتحديده:** `' + fmt(bet) + '`' +
-      '\n\n🕹️ اختر اللعبة التي تناسبك عبر الأزرار أدناه.'
+      '\n> 💰 **مبلغ التحدي لكل لاعب:** `' + fmt(bet) + '`' +
+      (allInReplyChallenge ? '\n\n' + (String(args[2]).toLowerCase() === 'فل' ? '🔥 تحدي فل' : '⚡ تحدي نص') + '\nعلى العضو قبول الدعوة أو رفضها.' : '\n\n🕹️ اختر اللعبة التي تناسبك عبر الأزرار أدناه.')
     )
     .addFields(
       { name: '🎲 - **لعبة الزهر**', value: '> **لديك ثلاث محاولات للحصول على أعلى رقم والفوز! (التعادل ليس فوزاً).**' },
@@ -2252,7 +2269,7 @@ async function challenge(message, args) {
   const sent = await message.reply({
     embeds: [embed],
     components: gameRows(g),
-    allowedMentions: { repliedUser: false },
+    allowedMentions: { repliedUser: false, users: [user.id] },
   }).catch(() => null);
   if (!sent) { delete db.games[id]; return message.reply('تعذر إرسال التحدي.'); }
   g.message = sent.id;
@@ -2627,6 +2644,33 @@ async function gameButton(i, parts) {
       });
     }
     g.mode = action === 'selectxo' ? 'xo' : action === 'selectmatch' ? 'match' : action === 'selectsortnum' ? 'sortnum' : action === 'selectbombchips' ? 'bombchips' : action;
+    if (g.accepted === true) {
+      if (account(g.p1).coins < g.bet || account(g.p2).coins < g.bet) return ephemeral(i, 'رصيد أحد اللاعبين لم يعد كافياً.');
+      account(g.p1).coins -= g.bet;
+      account(g.p2).coins -= g.bet;
+      g.escrow = true;
+      g.status = g.mode === 'close' ? 'selecting' : 'playing';
+      g.expires = Date.now() + CFG.gameMs;
+      g.rolls = { [g.p1]: [], [g.p2]: [] };
+      if (g.mode === 'close') { g.approxMode = null; g.closeVisibility = 'natural'; }
+      else if (g.mode === 'match') initMatchGame(g);
+      else if (g.mode === 'sortnum') initSortGame(g);
+      else if (g.mode === 'bombchips') { g.bombs = { [g.p1]: shuffleCasino([0,1,2,3,4,5,6,7,8]).slice(0,3), [g.p2]: shuffleCasino([0,1,2,3,4,5,6,7,8]).slice(0,3) }; g.bombRevealed=Array(9).fill(null);g.bombHits={[g.p1]:0,[g.p2]:0};g.turn=crypto.randomInt(2)?g.p1:g.p2; }
+      else if (g.mode === 'xo') { g.board = Array(9).fill(null); g.turn = crypto.randomInt(2) === 0 ? g.p1 : g.p2; }
+      else if (g.mode === 'rps') { g.choices = {}; g.turn = null; }
+      else g.turn = crypto.randomInt(2) === 0 ? g.p1 : g.p2;
+      await save();
+      await recordLiveBetStart('pvp:' + g.id, { userId: g.p1, opponentId: g.p2, amount: g.bet, game: 'تحدي الأعضاء • ' + (g.mode || 'لعبة') });
+      await trackTournamentBet(g.p1, g.bet);
+      await trackTournamentBet(g.p2, g.bet);
+      await i.deferUpdate();
+      await i.message.edit({
+        content: g.mode === 'close' ? 'تم قبول التحدي واختيار الحد التقريبي. اختر إعدادات اللعبة.' : '<@' + g.turn + '>\nأصبح دورك!',
+        embeds: [g.mode === 'close' ? approximateModeEmbed(g) : (['match','sortnum','bombchips'].includes(g.mode) ? gameBoardEmbed(g) : g.mode === 'xo' ? xoEmbed(g) : g.mode === 'rps' ? rpsEmbed(g) : legacyGameEmbed(g))],
+        components: gameRows(g),
+      });
+      return;
+    }
     g.status = 'awaiting_accept';
     g.expires = Date.now() + 5 * 60 * 1000; // Give the invited player five minutes to accept.
     const descriptions = {
@@ -2668,13 +2712,23 @@ async function gameButton(i, parts) {
       g.status = 'declined';
       await save();
       return i.update({
-        content: 'تم إلغاء التحدي بنجاح\n> || <@' + g.p1 + '> | <@' + g.p2 + '> ||',
+        content: 'تم رفض التحدي من <@' + g.p2 + '>.\n> || <@' + g.p1 + '> | <@' + g.p2 + '> ||',
         embeds: [],
         components: [],
       });
     }
     if (active(g.p1, g.id) || active(g.p2, g.id)) return ephemeral(i, 'أحد اللاعبين دخل تحدياً آخر.');
     if (account(g.p1).coins < g.bet || account(g.p2).coins < g.bet) return ephemeral(i, 'رصيد أحد اللاعبين لم يعد كافياً.');
+    if (g.allInReplyChallenge && !g.mode) {
+      g.accepted = true;
+      g.status = 'pending';
+      g.expires = Date.now() + 5 * 60 * 1000;
+      await save();
+      const picker = new EmbedBuilder().setColor(0x5865f2)
+        .setTitle('✅ تم قبول التحدي — اختر اللعبة')
+        .setDescription('قبل <@' + g.p2 + '> التحدي.\nصاحب التحدي <@' + g.p1 + '> يختار اللعبة الآن.\n💰 الرهان لكل لاعب: **' + fmt(g.bet) + '**');
+      return i.update({ content: '<@' + g.p1 + '> حان دورك لاختيار اللعبة.', embeds: [picker], components: gameRows(g) });
+    }
     // Acknowledge acceptance before any database or tournament operations.
     await i.deferReply({ flags: 64 });
     if (!g.tournamentId) {
