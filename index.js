@@ -2186,13 +2186,9 @@ async function privateRoomCommand(message, args) {
   return false;
 }
 async function challenge(message, args) {
-  const activePrivateRoom = db.privateRooms[message.channel.id];
-  const isActivePrivateRoom = Boolean(activePrivateRoom && activePrivateRoom.status === 'active');
   const preference = String(args[1] || '').toLowerCase();
   const isBotChallenge = ['بوت', 'bot'].includes(preference);
-  const allowedRoom = CFG.gameRooms.includes(message.channel.id) || isActivePrivateRoom ||
-    (isBotChallenge && message.channel.id === CFG.challengeRoom);
-  if (!allowedRoom) return message.reply('أوامر التحدي تعمل فقط في رومات الألعاب أو الرومات الخاصة النشطة.');
+  // Challenges are available in every text channel.
   if (isBotChallenge) return startBotChallenge(message, amountOf(args[2]));
   const challengeChannel = message.channel;
   if (['عام', 'فرندز'].includes(preference)) {
