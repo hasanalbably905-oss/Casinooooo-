@@ -3148,8 +3148,9 @@ client.on('messageCreate', async message => {
   }
   const args = text.split(/\s+/);
   const cmd = args[0].toLowerCase();
+  const normalizedCommand = text.replace(/\s+/g, '-').toLowerCase();
   try {
-    if (['مسح-جميع-الرومات', 'مسح_جميع_الرومات'].includes(cmd)) {
+    if (['مسح-جميع-الرومات', 'مسح_جميع_الرومات'].includes(normalizedCommand)) {
       if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر مخصص للأونرز فقط.');
       const channels = await message.guild.channels.fetch().catch(() => null);
       if (!channels) return message.reply('❌ تعذر جلب قائمة الرومات. تأكد من صلاحيات البوت.');
@@ -3157,7 +3158,7 @@ client.on('messageCreate', async message => {
       return message.reply('⚠️ **تحذير: سيتم حذف جميع قنوات السيرفر، بما فيها الرومات الصوتية والتصنيفات.**\nللتأكيد خلال 30 ثانية اكتب: `تأكيد-مسح-الرومات`\nلإلغاء العملية، لا تكتب أمر التأكيد.');
     }
 
-    if (cmd === 'تأكيد-مسح-الرومات') {
+    if (['تأكيد-مسح-الرومات', 'تأكيد_مسح_الرومات', 'تأكيد-مسح-الرومات'].includes(normalizedCommand)) {
       if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر مخصص للأونرز فقط.');
       const pending = pendingDeleteAllRooms.get(message.author.id);
       if (!pending || pending.guildId !== message.guild.id || pending.channelId !== message.channel.id || Date.now() > pending.expiresAt) {
