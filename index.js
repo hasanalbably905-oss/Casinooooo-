@@ -3168,7 +3168,7 @@ client.on('messageCreate', async message => {
       pendingDeleteAllRooms.delete(message.author.id);
       const channels = await message.guild.channels.fetch().catch(() => null);
       if (!channels) return message.reply('❌ تعذر جلب الرومات. لم يتم حذف أي روم.');
-      const ordered = [...channels.values()].sort((a, b) => Number(a.type === ChannelType.GuildCategory) - Number(b.type === ChannelType.GuildCategory));
+      const ordered = [...channels.values()].filter(channel => channel && typeof channel.delete === 'function' && channel.type !== null && channel.type !== undefined).sort((a, b) => Number(a.type === ChannelType.GuildCategory) - Number(b.type === ChannelType.GuildCategory));
       let deleted = 0;
       let failed = 0;
       for (const channel of ordered) {
