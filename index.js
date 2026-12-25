@@ -3150,6 +3150,11 @@ client.on('messageCreate', async message => {
   const cmd = args[0].toLowerCase();
   const normalizedCommand = text.replace(/\s+/g, '-').toLowerCase();
   try {
+    if (['خط', 'الخط', 'line'].includes(normalizedCommand)) {
+      const bannerPath = path.join(__dirname, 'assets', 'line-banner.webp');
+      if (!fs.existsSync(bannerPath)) return message.reply('❌ صورة الخط غير موجودة. أضف الملف assets/line-banner.webp إلى ملفات البوت.');
+      return message.reply({ files: [{ attachment: bannerPath, name: 'line-banner.webp' }] });
+    }
     if (['مسح-جميع-الرومات', 'مسح_جميع_الرومات'].includes(normalizedCommand)) {
       if (!CFG.owners.includes(String(message.author.id))) return message.reply('❌ هذا الأمر مخصص للأونرز فقط.');
       const channels = await message.guild.channels.fetch().catch(() => null);
