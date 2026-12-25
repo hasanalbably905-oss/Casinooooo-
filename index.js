@@ -2236,7 +2236,7 @@ async function challenge(message, args) {
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   const g = db.games[id] = {
     id, p1: message.author.id, p2: user.id, bet,
-    status: allInReplyChallenge ? 'awaiting_accept' : 'pending',
+    status: 'pending',
     accepted: false, allInReplyChallenge,
     escrow: false, channel: challengeChannel.id, message: null, mode: null,
     expires: Date.now() + 5 * 60 * 1000, created: Date.now(),
@@ -2247,11 +2247,11 @@ async function challenge(message, args) {
       name: message.author.tag,
       iconURL: message.author.displayAvatarURL({ dynamic: true }),
     })
-    .setTitle(allInReplyChallenge ? '🎮 دعوة تحدي جديدة' : '🎮 اختر نوع اللعبة التي تود اللعب بها!')
+    .setTitle('🎮 اختر نوع اللعبة التي تود اللعب بها!')
     .setDescription(
       '> 🧑‍💻 **العضو الذي قمت بتحديده:** ' + user.toString() +
       '\n> 💰 **مبلغ التحدي لكل لاعب:** `' + fmt(bet) + '`' +
-      (allInReplyChallenge ? '\n\n' + (String(args[2]).toLowerCase() === 'فل' ? '🔥 تحدي فل' : '⚡ تحدي نص') + '\nعلى العضو قبول الدعوة أو رفضها.' : '\n\n🕹️ اختر اللعبة التي تناسبك عبر الأزرار أدناه.')
+      (allInReplyChallenge ? '\n\n' + (String(args[2]).toLowerCase() === 'فل' ? '🔥 تحدي فل' : '⚡ تحدي نص') + '\n🕹️ اختر اللعبة أولاً، وبعد اختيارها سيتم إرسال طلب القبول للعضو.' : '\n\n🕹️ اختر اللعبة التي تناسبك عبر الأزرار أدناه.')
     )
     .addFields(
       { name: '🎲 - **لعبة الزهر**', value: '> **لديك ثلاث محاولات للحصول على أعلى رقم والفوز! (التعادل ليس فوزاً).**' },
