@@ -3291,8 +3291,10 @@ client.on('messageCreate', async message => {
         return message.reply('⏳ لديك طلب شحن قيد الانتظار بالفعل. أكمل التحويل أو انتظر انتهاء المهلة.');
       }
 
-      // The entered amount is the gross amount the member sends to ProBot.
-      // ProBot keeps 5%; collect() expects the net amount when fullPrice is true.
+      // The entered amount is the gross amount sent in the #credit command.
+      // With fullPrice:true, the library's price parameter is the pre-tax target;
+      // it calculates the gross transfer itself. Passing the net amount here
+      // caused valid transfers to time out (for example: 2 sent, 1 received).
       const expectedNet = Math.floor(parsed.value * 0.95);
       if (!Number.isSafeInteger(expectedNet) || expectedNet <= 0) {
         return message.reply('❎ المبلغ صغير جداً بعد احتساب ضريبة ProBot.');
@@ -3316,7 +3318,7 @@ client.on('messageCreate', async message => {
         owners: [CFG.creditRecipient],
         time: 1000 * 60 * 5,
         userId: message.author.id,
-        price: expectedNet,
+        price: parsed.value,
         fullPrice: true,
       }).then(result => {
         console.log(rechargeTrace, 'collect resolved', {
