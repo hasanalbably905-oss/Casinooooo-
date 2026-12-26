@@ -459,7 +459,7 @@ async function handleProBotRechargeConfirmation(message) {
   if (!message || message.author?.id !== CFG.probotId) return;
   if (!message.guild || message.guild.id !== CFG.guild) return;
   const text = probotConfirmationText(message);
-  const match = text.match(/Sent\\s+\\*\\*(\\d[\\d,]*)\\*\\*\\s+Credits\\s+to\\s+<@!?(\\d+)>[\\s\\S]*?received\\s+\\*\\*(\\d[\\d,]*)\\*\\*[\\s\\S]*?5%\\s+tax/i);
+  const match = text.match(/Sent\s+\*\*(\d[\d,]*)\*\*\s+Credits\s+to\s+<@!?(\d+)>[\s\S]*?received\s+\*\*(\d[\d,]*)\*\*[\s\S]*?5%\s+tax/i);
   if (!match) return;
   const grossAmount = Number(match[1].replace(/,/g, ''));
   const receiverId = match[2];
