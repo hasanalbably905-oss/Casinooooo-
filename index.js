@@ -3256,7 +3256,7 @@ client.on('messageCreate', async message => {
     if (['تحويل', 'transfer', 'pay'].includes(cmd)) return createMemberTransfer(message, args);
     if (cmd === 'شحن') {
       const parsed = legacyAdminAmount(args[1]);
-      if (parsed.error) return message.reply('❎ **صيغة الشحن غير صحيحة**\\nمثال: `شحن 10m`');
+      if (parsed.error) return message.reply('❎ **صيغة الشحن غير صحيحة**\nمثال: `شحن 10m`');
       return withLock('probot-charge:' + message.author.id, async () => {
         const orderKey = 'collect:' + message.id;
         if (db.processedTransfers[orderKey]) return message.reply('❎ هذا الطلب تمت معالجته مسبقاً.');
