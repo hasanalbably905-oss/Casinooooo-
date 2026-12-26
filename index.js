@@ -425,6 +425,20 @@ client.probot = Probot(client, {
   }],
 });
 
+// Diagnostic only: observe ProBot transfer events without crediting here.
+// Wallet credit remains exclusively in the matching شحن command to prevent duplicates.
+client.probot.on('transfered', data => {
+  console.log('[RECHARGE DEBUG] ProBot transfered event received:', {
+    memberId: data && data.member && data.member.id,
+    price: data && data.price,
+    fullPrice: data && data.fullPrice,
+    receiver: data && data.receiver && (data.receiver.id || data.receiver),
+    isOwner: data && data.isOwner,
+    channelId: data && data.channel && data.channel.id,
+    at: new Date().toISOString(),
+  });
+});
+
 async function queueCreditReview(memberId, amount, guild, data, reason) {
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   const review = db.creditReviews[id] = {
@@ -3273,8 +3287,19 @@ client.on('messageCreate', async message => {
         return message.reply('❎ المبلغ صغير جداً بعد احتساب ضريبة ProBot.');
       }
 
+      const rechargeTrace = '[RECHARGE ' + message.id + ']';
+      console.log(rechargeTrace, 'command accepted', {
+        memberId: message.author.id,
+        grossAmount: parsed.value,
+        expectedNet,
+        channelId: message.channel.id,
+        probotId: CFG.probotId,
+        receiverId: CFG.creditRecipient,
+        at: new Date().toISOString(),
+      });
+
       // Start listening for the transfer BEFORE asking ProBot to initiate it.
-      // Otherwise a fast transfer can arrive before collect() is registered.
+      console.log(rechargeTrace, 'starting collect listener');
       const collectPromise = client.probot.collect(message, {
         probotId: CFG.probotId,
         owners: [CFG.creditRecipient],
@@ -3282,19 +3307,38 @@ client.on('messageCreate', async message => {
         userId: message.author.id,
         price: expectedNet,
         fullPrice: true,
-      }).catch(error => ({ error }));
+      }).then(result => {
+        console.log(rechargeTrace, 'collect resolved', {
+          status: result && result.status,
+          priceTransfered: result && result.priceTransfered,
+          result,
+        });
+        return result;
+      }).catch(error => {
+        console.error(rechargeTrace, 'collect rejected:', error);
+        return { error };
+      });
 
-      await message.channel.send('#credit ' + CFG.creditRecipient + ' ' + String(parsed.value));
+      try {
+        const sent = await message.channel.send('#credit ' + CFG.creditRecipient + ' ' + String(parsed.value));
+        console.log(rechargeTrace, 'credit command sent', { botMessageId: sent.id });
+      } catch (error) {
+        console.error(rechargeTrace, 'failed to send credit command:', error);
+        return message.reply('❎ تعذر إرسال طلب التحويل إلى ProBot. لم تتم إضافة رصيد.');
+      }
+
       const check = await collectPromise;
 
       if (check && check.error) {
-        console.error('ProBot collect error:', check.error);
+        console.error(rechargeTrace, 'ProBot collect error:', check.error);
         return message.reply('❎ تعذر التحقق من التحويل. راجع الإدارة قبل إعادة المحاولة.');
       }
       if (!check || !check.status) {
+        console.warn(rechargeTrace, 'collect finished without a matching confirmed transfer', { check });
         return message.reply('❎ لم يتم تأكيد التحويل أو أن المبلغ الصافي غير مطابق. لم تتم إضافة أي رصيد.');
       }
 
+      console.log(rechargeTrace, 'validating confirmed net amount', { priceTransfered: check.priceTransfered });
       const netAmount = Number(String(check.priceTransfered ?? '').replace(/,/g, '').trim());
       if (!Number.isSafeInteger(netAmount) || netAmount <= 0) {
         console.error('ProBot collect returned invalid net amount:', check);
@@ -3317,9 +3361,11 @@ client.on('messageCreate', async message => {
         return message.reply('⚠️ تم التحقق من التحويل، لكن أرسلناه للمراجعة الإدارية بسبب حد الرصيد.');
       }
 
+      console.log(rechargeTrace, 'adding wallet credit', { memberId: message.author.id, netAmount, bonus: bonus.bonus, previousBalance: wallet.coins });
       wallet.coins += total;
       db.processedTransfers[receiptId] = Date.now();
       await save();
+      console.log(rechargeTrace, 'wallet credit saved', { memberId: message.author.id, newBalance: wallet.coins });
 
       return message.reply({
         embeds: [new EmbedBuilder()
