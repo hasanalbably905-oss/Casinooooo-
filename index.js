@@ -201,8 +201,8 @@ function importOldUsers() {
 }
 const old = readJson(FILE, null);
 const db = old && typeof old === 'object'
-  ? { liveBets: Array.isArray(old.liveBets) ? old.liveBets : [], users: old.users || importOldUsers(), games: old.games || {}, withdrawals: old.withdrawals || {}, processedTransfers: old.processedTransfers || {}, creditReviews: old.creditReviews || {}, transfers: old.transfers || {}, linkRequests: old.linkRequests || {}, linkedAccounts: old.linkedAccounts || {}, linkCooldowns: old.linkCooldowns || {}, linkedWithdrawals: old.linkedWithdrawals || {}, tournaments: old.tournaments || {}, privateRooms: old.privateRooms || {}, blackjack: old.blackjack || {}, wheel: old.wheel || {}, botChallenges: old.botChallenges || {}, settings: old.settings || {}, adminLogs: old.adminLogs || [] }
-  : { liveBets: [], users: importOldUsers(), games: {}, withdrawals: {}, processedTransfers: {}, creditReviews: {}, transfers: {}, linkRequests: {}, linkedAccounts: {}, linkCooldowns: {}, linkedWithdrawals: {}, tournaments: {}, privateRooms: {}, blackjack: {}, wheel: {}, botChallenges: {}, settings: {}, adminLogs: [] };
+  ? { liveBets: Array.isArray(old.liveBets) ? old.liveBets : [], users: old.users || importOldUsers(), games: old.games || {}, withdrawals: old.withdrawals || {}, processedTransfers: old.processedTransfers || {}, pendingRecharges: old.pendingRecharges || {}, creditReviews: old.creditReviews || {}, transfers: old.transfers || {}, linkRequests: old.linkRequests || {}, linkedAccounts: old.linkedAccounts || {}, linkCooldowns: old.linkCooldowns || {}, linkedWithdrawals: old.linkedWithdrawals || {}, tournaments: old.tournaments || {}, privateRooms: old.privateRooms || {}, blackjack: old.blackjack || {}, wheel: old.wheel || {}, botChallenges: old.botChallenges || {}, settings: old.settings || {}, adminLogs: old.adminLogs || [] }
+  : { liveBets: [], users: importOldUsers(), games: {}, withdrawals: {}, processedTransfers: {}, pendingRecharges: {}, creditReviews: {}, transfers: {}, linkRequests: {}, linkedAccounts: {}, linkCooldowns: {}, linkedWithdrawals: {}, tournaments: {}, privateRooms: {}, blackjack: {}, wheel: {}, botChallenges: {}, settings: {}, adminLogs: [] };
 
 let writeChain = Promise.resolve();
 
@@ -445,30 +445,102 @@ if (client.probot && typeof client.probot.on === 'function') {
   });
 }
 
-// Diagnostic only: inspect both new and edited ProBot messages.
-// Do not credit from message text until sender identity and transfer details are verified.
-function logProBotMessageDebug(message, eventName) {
+// ProBot confirmations are matched to a saved recharge request by gross amount,
+// recipient, guild and channel. Only ProBot-authored messages can trigger credit.
+function probotConfirmationText(message) {
+  const parts = [message.content || ''];
+  for (const embed of message.embeds || []) {
+    parts.push(embed.title || '', embed.description || '');
+    for (const field of embed.fields || []) parts.push(field.name || '', field.value || '');
+  }
+  return parts.join('\n');
+}
+async function handleProBotRechargeConfirmation(message) {
   if (!message || message.author?.id !== CFG.probotId) return;
   if (!message.guild || message.guild.id !== CFG.guild) return;
-  console.log('[PROBOT MESSAGE DEBUG]', {
-    event: eventName,
-    messageId: message.id,
-    channelId: message.channel && message.channel.id,
-    authorId: message.author && message.author.id,
-    content: message.content,
-    embeds: (message.embeds || []).map(embed => ({
-      title: embed.title,
-      description: embed.description,
-      fields: embed.fields,
-      footer: embed.footer && embed.footer.text,
-    })),
-    referenceMessageId: message.reference && message.reference.messageId,
-    editedAt: message.editedAt && message.editedAt.toISOString(),
-    createdAt: message.createdAt && message.createdAt.toISOString(),
+  const text = probotConfirmationText(message);
+  const match = text.match(/Sent\\s+\\*\\*(\\d[\\d,]*)\\*\\*\\s+Credits\\s+to\\s+<@!?(\\d+)>[\\s\\S]*?received\\s+\\*\\*(\\d[\\d,]*)\\*\\*[\\s\\S]*?5%\\s+tax/i);
+  if (!match) return;
+  const grossAmount = Number(match[1].replace(/,/g, ''));
+  const receiverId = match[2];
+  const netAmount = Number(match[3].replace(/,/g, ''));
+  if (receiverId !== CFG.creditRecipient || !Number.isSafeInteger(grossAmount) ||
+      !Number.isSafeInteger(netAmount) || grossAmount <= 0 || netAmount <= 0) return;
+  return withLock('probot-confirmation:' + message.id, async () => {
+    const receiptId = 'probot-message:' + message.id;
+    if (db.processedTransfers[receiptId]) return;
+    const matches = Object.values(db.pendingRecharges || {}).filter(req =>
+      req && req.status === 'pending' &&
+      req.guildId === message.guild.id &&
+      req.channelId === message.channel.id &&
+      req.grossAmount === grossAmount &&
+      req.receiverId === receiverId
+    );
+    if (matches.length !== 1) {
+      console.warn('[PROBOT RECHARGE] Confirmation ignored: expected exactly one matching pending request.', {
+        messageId: message.id, grossAmount, receiverId, matches: matches.length,
+      });
+      return;
+    }
+    const request = matches[0];
+    const wallet = account(request.userId);
+    const bonus = calculateRechargeBonus(netAmount);
+    const total = netAmount + bonus.bonus;
+    if (!canAddCoins(wallet, total)) {
+      await queueCreditReview(request.userId, netAmount, message.guild, {
+        channel: message.channel, message,
+      }, 'تم تأكيد تحويل ProBot لكن إضافة المبلغ ستتجاوز الحد الآمن للرصيد.');
+      request.status = 'review';
+      request.confirmationMessageId = message.id;
+      db.processedTransfers[receiptId] = Date.now();
+      await save();
+      const reviewChannel = await client.channels.fetch(CFG.requestsRoom).catch(() => null);
+      if (reviewChannel && reviewChannel.isTextBased()) {
+        await reviewChannel.send('⚠️ تم تأكيد شحن <@' + request.userId + '> بمبلغ صافٍ **' + fmt(netAmount) + '**، لكنه يحتاج مراجعة بسبب حد الرصيد.');
+      }
+      return;
+    }
+    wallet.coins += total;
+    request.status = 'completed';
+    request.confirmationMessageId = message.id;
+    request.netAmount = netAmount;
+    request.bonus = bonus.bonus;
+    request.bonusPercent = bonus.percent;
+    request.completedAt = Date.now();
+    db.processedTransfers[receiptId] = Date.now();
+    await save();
+    const user = await client.users.fetch(request.userId).catch(() => null);
+    if (user) {
+      await user.send({ embeds: [new EmbedBuilder()
+        .setColor(0x57f287)
+        .setTitle('✅ تم الشحن بنجاح')
+        .addFields(
+          { name: 'المبلغ الصافي بعد الضريبة', value: '**' + fmt(netAmount) + '**' },
+          ...(bonus.bonus > 0 ? [{ name: 'بونص الشحن', value: '**+' + fmt(bonus.bonus) + '** (' + bonus.percent + '%)' }] : []),
+          { name: 'الرصيد الحالي', value: '**' + fmt(wallet.coins) + '**' },
+        )
+        .setFooter({ text: 'Batoot Casino • Secure Wallet' })
+        .setTimestamp()] }).catch(() => {});
+    }
+    const sourceChannel = await client.channels.fetch(request.channelId).catch(() => null);
+    if (sourceChannel && sourceChannel.isTextBased()) {
+      await sourceChannel.send('✅ <@' + request.userId + '> تم تأكيد شحنك وإضافة **' + fmt(netAmount) + '** إلى محفظتك.' +
+        (bonus.bonus > 0 ? ' بونص: **+' + fmt(bonus.bonus) + '**.' : '')).catch(() => {});
+    }
+    console.log('[PROBOT RECHARGE] credited', {
+      userId: request.userId, grossAmount, netAmount, bonus: bonus.bonus,
+      confirmationMessageId: message.id, balance: wallet.coins,
+    });
   });
 }
-client.on('messageCreate', message => logProBotMessageDebug(message, 'create'));
-client.on('messageUpdate', (oldMessage, newMessage) => logProBotMessageDebug(newMessage, 'update'));
+client.on('messageCreate', message => {
+  handleProBotRechargeConfirmation(message).catch(error =>
+    console.error('[PROBOT RECHARGE] message handler failed:', error));
+});
+client.on('messageUpdate', (oldMessage, newMessage) => {
+  handleProBotRechargeConfirmation(newMessage).catch(error =>
+    console.error('[PROBOT RECHARGE] edited-message handler failed:', error));
+});
 
 async function queueCreditReview(memberId, amount, guild, data, reason) {
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
@@ -3307,112 +3379,47 @@ client.on('messageCreate', async message => {
       if (parsed.error || !Number.isSafeInteger(parsed.value) || parsed.value <= 0) {
         return message.reply('❎ **صيغة الشحن غير صحيحة**\\nمثال: `شحن 10m`');
       }
-      if (client.probot.check(message)) {
-        return message.reply('⏳ لديك طلب شحن قيد الانتظار بالفعل. أكمل التحويل أو انتظر انتهاء المهلة.');
+      db.pendingRecharges = db.pendingRecharges || {};
+      const duplicateAmount = Object.values(db.pendingRecharges).find(req =>
+        req && req.status === 'pending' &&
+        req.guildId === message.guild.id &&
+        req.channelId === message.channel.id &&
+        req.grossAmount === parsed.value
+      );
+      if (duplicateAmount) {
+        return message.reply('⏳ يوجد طلب شحن بنفس المبلغ لم يصل تأكيده بعد. انتظر تأكيد ProBot ثم أعد الشحن.');
       }
-
-      // The entered amount is the gross amount sent in the #credit command.
-      // With fullPrice:true, the library's price parameter is the pre-tax target;
-      // it calculates the gross transfer itself. Passing the net amount here
-      // caused valid transfers to time out (for example: 2 sent, 1 received).
       const expectedNet = Math.floor(parsed.value * 0.95);
       if (!Number.isSafeInteger(expectedNet) || expectedNet <= 0) {
         return message.reply('❎ المبلغ صغير جداً بعد احتساب ضريبة ProBot.');
       }
-
-      const rechargeTrace = '[RECHARGE ' + message.id + ']';
-      console.log(rechargeTrace, 'command accepted', {
-        memberId: message.author.id,
+      const requestId = crypto.randomUUID().replace(/-/g, '');
+      const request = db.pendingRecharges[requestId] = {
+        id: requestId,
+        userId: message.author.id,
+        guildId: message.guild.id,
+        channelId: message.channel.id,
+        receiverId: CFG.creditRecipient,
         grossAmount: parsed.value,
         expectedNet,
-        channelId: message.channel.id,
-        probotId: CFG.probotId,
-        receiverId: CFG.creditRecipient,
-        at: new Date().toISOString(),
-      });
-
-      // Start listening for the transfer BEFORE asking ProBot to initiate it.
-      console.log(rechargeTrace, 'starting collect listener');
-      const collectPromise = client.probot.collect(message, {
-        probotId: CFG.probotId,
-        owners: [CFG.creditRecipient],
-        time: 1000 * 60 * 5,
-        userId: message.author.id,
-        price: parsed.value,
-        fullPrice: true,
-      }).then(result => {
-        console.log(rechargeTrace, 'collect resolved', {
-          status: result && result.status,
-          priceTransfered: result && result.priceTransfered,
-          result,
-        });
-        return result;
-      }).catch(error => {
-        console.error(rechargeTrace, 'collect rejected:', error);
-        return { error };
-      });
-
+        status: 'pending',
+        createdAt: Date.now(),
+        commandMessageId: message.id,
+      };
+      await save();
       try {
         const sent = await message.channel.send('#credit ' + CFG.creditRecipient + ' ' + String(parsed.value));
-        console.log(rechargeTrace, 'credit command sent', { botMessageId: sent.id });
+        request.creditCommandMessageId = sent.id;
+        await save();
       } catch (error) {
-        console.error(rechargeTrace, 'failed to send credit command:', error);
+        request.status = 'send_failed';
+        request.failedAt = Date.now();
+        await save();
+        console.error('[PROBOT RECHARGE] failed to send credit command:', error);
         return message.reply('❎ تعذر إرسال طلب التحويل إلى ProBot. لم تتم إضافة رصيد.');
       }
-
-      const check = await collectPromise;
-
-      if (check && check.error) {
-        console.error(rechargeTrace, 'ProBot collect error:', check.error);
-        return message.reply('❎ تعذر التحقق من التحويل. راجع الإدارة قبل إعادة المحاولة.');
-      }
-      if (!check || !check.status) {
-        console.warn(rechargeTrace, 'collect finished without a matching confirmed transfer', { check });
-        return message.reply('❎ لم يتم تأكيد التحويل أو أن المبلغ الصافي غير مطابق. لم تتم إضافة أي رصيد.');
-      }
-
-      console.log(rechargeTrace, 'validating confirmed net amount', { priceTransfered: check.priceTransfered });
-      const netAmount = Number(String(check.priceTransfered ?? '').replace(/,/g, '').trim());
-      if (!Number.isSafeInteger(netAmount) || netAmount <= 0) {
-        console.error('ProBot collect returned invalid net amount:', check);
-        return message.reply('❎ وصل تأكيد غير صالح من ProBot. لم تتم إضافة الرصيد، راجع الإدارة.');
-      }
-
-      const receiptId = 'collect:' + message.id;
-      if (db.processedTransfers[receiptId]) {
-        return message.reply('ℹ️ تم تسجيل هذا التحويل مسبقاً ولا يمكن إضافته مرة ثانية.');
-      }
-
-      const wallet = account(message.author.id);
-      const bonus = calculateRechargeBonus(netAmount);
-      const total = netAmount + bonus.bonus;
-      if (!canAddCoins(wallet, total)) {
-        await queueCreditReview(message.author.id, netAmount, message.guild, {
-          channel: message.channel,
-          message: { id: message.id },
-        }, 'إضافة المبلغ ستتجاوز الحد الآمن للرصيد.');
-        return message.reply('⚠️ تم التحقق من التحويل، لكن أرسلناه للمراجعة الإدارية بسبب حد الرصيد.');
-      }
-
-      console.log(rechargeTrace, 'adding wallet credit', { memberId: message.author.id, netAmount, bonus: bonus.bonus, previousBalance: wallet.coins });
-      wallet.coins += total;
-      db.processedTransfers[receiptId] = Date.now();
-      await save();
-      console.log(rechargeTrace, 'wallet credit saved', { memberId: message.author.id, newBalance: wallet.coins });
-
-      return message.reply({
-        embeds: [new EmbedBuilder()
-          .setColor(0x57f287)
-          .setTitle('✅ تم الشحن بنجاح')
-          .addFields(
-            { name: 'المبلغ الصافي بعد الضريبة', value: '**' + fmt(netAmount) + '**' },
-            ...(bonus.bonus > 0 ? [{ name: 'بونص الشحن', value: '**+' + fmt(bonus.bonus) + '** (' + bonus.percent + '%)' }] : []),
-            { name: 'صاحب التحويل', value: message.author.toString() },
-            { name: 'الرصيد الحالي', value: '**' + fmt(wallet.coins) + '**' },
-          )
-          .setFooter({ text: 'Batoot Casino • Secure Wallet' })
-          .setTimestamp()],
-      });
+      return message.reply('✅ تم إنشاء طلب الشحن بمبلغ **' + fmt(parsed.value) +
+        '**. بمجرد تأكيد ProBot للتحويل، سيُضاف المبلغ الصافي تلقائياً إلى محفظتك. لا تحتاج لإعادة الأمر.');
     }
     if (cmd === 'withdraw' && message.channel.id === CFG.withdrawRoom) return message.channel.send(withdrawPanel());
     if (['فلوس', 'money', 'رصيدي', 'balance'].includes(cmd)) return balance(message, message.mentions.users.first() || message.author);
