@@ -425,6 +425,26 @@ client.probot = Probot(client, {
   }],
 });
 
+// Diagnostic only: inspect ProBot's current confirmation format.
+// Do not credit from message text: the new confirmation may omit the sender identity.
+client.on('messageCreate', message => {
+  if (!message || message.author?.id !== CFG.probotId) return;
+  if (!message.guild || message.guild.id !== CFG.guild) return;
+  console.log('[PROBOT MESSAGE DEBUG]', {
+    messageId: message.id,
+    channelId: message.channel && message.channel.id,
+    content: message.content,
+    embeds: (message.embeds || []).map(embed => ({
+      title: embed.title,
+      description: embed.description,
+      fields: embed.fields,
+      footer: embed.footer && embed.footer.text,
+    })),
+    referenceMessageId: message.reference && message.reference.messageId,
+    createdAt: message.createdAt && message.createdAt.toISOString(),
+  });
+});
+
 // Diagnostic only: observe ProBot transfer events without crediting here.
 // Wallet credit remains exclusively in the matching شحن command to prevent duplicates.
 client.probot.on('transfered', (guild, data, err) => {
