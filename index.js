@@ -425,14 +425,16 @@ client.probot = Probot(client, {
   }],
 });
 
-// Diagnostic only: inspect ProBot's current confirmation format.
-// Do not credit from message text: the new confirmation may omit the sender identity.
-client.on('messageCreate', message => {
+// Diagnostic only: inspect both new and edited ProBot messages.
+// Do not credit from message text until sender identity and transfer details are verified.
+function logProBotMessageDebug(message, eventName) {
   if (!message || message.author?.id !== CFG.probotId) return;
   if (!message.guild || message.guild.id !== CFG.guild) return;
   console.log('[PROBOT MESSAGE DEBUG]', {
+    event: eventName,
     messageId: message.id,
     channelId: message.channel && message.channel.id,
+    authorId: message.author && message.author.id,
     content: message.content,
     embeds: (message.embeds || []).map(embed => ({
       title: embed.title,
@@ -441,27 +443,12 @@ client.on('messageCreate', message => {
       footer: embed.footer && embed.footer.text,
     })),
     referenceMessageId: message.reference && message.reference.messageId,
+    editedAt: message.editedAt && message.editedAt.toISOString(),
     createdAt: message.createdAt && message.createdAt.toISOString(),
   });
-});
-
-// Diagnostic only: observe ProBot transfer events without crediting here.
-// Wallet credit remains exclusively in the matching شحن command to prevent duplicates.
-client.probot.on('transfered', (guild, data, err) => {
-  if (err) {
-    console.error('[RECHARGE DEBUG] ProBot transfer event error:', err);
-    return;
-  }
-  console.log('[RECHARGE DEBUG] ProBot transfered event received:', {
-    guildId: guild && guild.id,
-    memberId: data && data.member && data.member.id,
-    price: data && data.price,
-    fullPrice: data && data.fullPrice,
-    receiverId: data && data.receiver && (data.receiver.id || data.receiver),
-    owner: data && data.owner,
-    at: new Date().toISOString(),
-  });
-});
+}
+client.on('messageCreate', message => logProBotMessageDebug(message, 'create'));
+client.on('messageUpdate', (oldMessage, newMessage) => logProBotMessageDebug(newMessage, 'update'));
 
 async function queueCreditReview(memberId, amount, guild, data, reason) {
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
