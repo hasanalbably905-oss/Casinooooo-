@@ -427,14 +427,18 @@ client.probot = Probot(client, {
 
 // Diagnostic only: observe ProBot transfer events without crediting here.
 // Wallet credit remains exclusively in the matching شحن command to prevent duplicates.
-client.probot.on('transfered', data => {
+client.probot.on('transfered', (guild, data, err) => {
+  if (err) {
+    console.error('[RECHARGE DEBUG] ProBot transfer event error:', err);
+    return;
+  }
   console.log('[RECHARGE DEBUG] ProBot transfered event received:', {
+    guildId: guild && guild.id,
     memberId: data && data.member && data.member.id,
     price: data && data.price,
     fullPrice: data && data.fullPrice,
-    receiver: data && data.receiver && (data.receiver.id || data.receiver),
-    isOwner: data && data.isOwner,
-    channelId: data && data.channel && data.channel.id,
+    receiverId: data && data.receiver && (data.receiver.id || data.receiver),
+    owner: data && data.owner,
     at: new Date().toISOString(),
   });
 });
