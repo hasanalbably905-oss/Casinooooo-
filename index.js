@@ -511,93 +511,10 @@ async function creditReviewButton(i, parts) {
     components: [],
   });
 }
-client.probot.on('transfered', async (guild, data, error) => {
-  try {
-    if (error) {
-      console.error('ProBot transfer error:', error);
-      return;
-    }
-    if (!data || !data.member) return;
+// ProBot transfers are credited only through collect() in the `شحن` command.
+// This binds each successful transfer to the original command author and avoids
+// a second automatic credit from the global transfer event.
 
-    // Keep the legacy Batoot behavior: ProBot confirms the recipient through isOwner.
-    // The library's price is the credited amount after ProBot fees.
-    if (data.isOwner === false) return;
-
-    const member = data.member;
-    const memberId = String(member.id || (member.user && member.user.id) || '');
-    const credited = Number(String(data.price ?? '').replace(/,/g, '').trim());
-    if (!memberId || !Number.isSafeInteger(credited) || credited <= 0) {
-      console.warn('ProBot transfer ignored: invalid member or amount.', {
-        memberId: Boolean(memberId),
-        isOwner: data.isOwner,
-        price: data.price,
-      });
-      return;
-    }
-
-    const transferId = String(
-      (data.message && data.message.id) ||
-      data.messageId ||      data.transferId ||
-      data.id ||
-      ''
-    );
-    if (!transferId) {
-      console.warn('ProBot transfer has no documented unique transaction ID; queued for manual review instead of auto-crediting.');
-      await queueCreditReview(memberId, credited, guild, data, 'لم توفر مكتبة ProBot رقم عملية فريداً يمكن استخدامه لمنع تكرار الشحن.');
-      return;
-    }
-    if (db.processedTransfers[transferId]) {
-      console.log('Duplicate ProBot transfer ignored:', transferId);
-      return;
-    }
-
-    const userAccount = account(memberId);
-    const rechargeBonus = calculateRechargeBonus(credited);
-    const totalCredit = credited + rechargeBonus.bonus;
-    if (!canAddCoins(userAccount, totalCredit)) {
-      await queueCreditReview(memberId, credited, guild, data, 'إضافة المبلغ ستتجاوز الحد الآمن للرصيد.');
-      return;
-    }
-    userAccount.coins += totalCredit;
-    {
-      db.processedTransfers[transferId] = Date.now();
-      const ids = Object.keys(db.processedTransfers);
-      if (ids.length > 5000) {
-        ids.sort((a, b) => db.processedTransfers[a] - db.processedTransfers[b]);
-        for (const id of ids.slice(0, ids.length - 5000)) delete db.processedTransfers[id];
-      }
-    }
-    await save();
-
-    const sender = member.user || member;
-    const avatar = typeof client.user?.displayAvatarURL === 'function'
-      ? client.user.displayAvatarURL({ dynamic: true })
-      : null;
-    const embed = new EmbedBuilder()
-      .setColor(0x57f287)
-      .setDescription('تم الشحن بنجاح')
-      .addFields(
-        { name: 'المبلغ', value: '> ' + fmt(credited) },
-        ...(rechargeBonus.bonus > 0 ? [{ name: 'بونص الشحن', value: '> +' + fmt(rechargeBonus.bonus) + ' (' + rechargeBonus.percent + '%)' }] : []),
-        { name: 'المستلم', value: '> <@' + memberId + '>' },
-        { name: 'الرصيد الحالي', value: '> ' + fmt(userAccount.coins) },
-      )
-      .setFooter({ text: (data.channel && data.channel.guild && data.channel.guild.name) || 'Batoot Casino' })
-      .setTimestamp();
-    if (avatar) embed.setThumbnail(avatar);
-
-    const channel = data.channel || (guild && guild.channel);
-    if (channel && typeof channel.send === 'function') {
-      await channel.send({ embeds: [embed], content: '<@' + memberId + '>' }).catch(err => {
-        console.error('Could not send ProBot credit confirmation:', err);
-      });
-    } else {
-      console.warn('ProBot transfer credited, but no text channel was available for confirmation.');
-    }
-  } catch (err) {
-    console.error('ProBot transfer handler:', err);
-  }
-});
 
 async function ephemeral(i, content) {
   const payload = { content, ephemeral: true };
@@ -3339,8 +3256,58 @@ client.on('messageCreate', async message => {
     if (['تحويل', 'transfer', 'pay'].includes(cmd)) return createMemberTransfer(message, args);
     if (cmd === 'شحن') {
       const parsed = legacyAdminAmount(args[1]);
-      if (parsed.error) return message.reply('❎ **صيغة الشحن غير صحيحة**\nمثال: `شحن 10m`');
-      return message.channel.send('#credit ' + CFG.creditRecipient + ' ' + String(parsed.value));
+      if (parsed.error) return message.reply('❎ **صيغة الشحن غير صحيحة**\\nمثال: `شحن 10m`');
+      return withLock('probot-charge:' + message.author.id, async () => {
+        const orderKey = 'collect:' + message.id;
+        if (db.processedTransfers[orderKey]) return message.reply('❎ هذا الطلب تمت معالجته مسبقاً.');
+        await message.reply('💳 تم إنشاء طلب الشحن لك. حوّل الكريدت إلى حساب الشحن خلال 5 دقائق، وسيُضاف المبلغ الصافي بعد الضريبة إلى محفظتك تلقائياً.');
+        let check;
+        try {
+          check = await client.probot.collect(message, {
+            probotId: CFG.probotId,
+            owners: [CFG.creditRecipient],
+            time: 5 * 60 * 1000,
+            userId: message.author.id,
+            price: parsed.value,
+          });
+        } catch (error) {
+          console.error('ProBot collect failed:', error);
+          return message.channel.send('❎ تعذر إكمال طلب الشحن. تواصل مع الإدارة.');
+        }
+        if (!check || !check.status) {
+          const reason = check && check.error ? check.error.message : 'لم يتم استلام تحويل مطابق خلال المهلة.';
+          return message.channel.send('❎ لم يكتمل الشحن: ' + String(reason).slice(0, 300));
+        }
+        const netAmount = Number(String(check.priceTransfered ?? '').replace(/,/g, '').trim());
+        if (!Number.isSafeInteger(netAmount) || netAmount <= 0) {
+          await queueCreditReview(message.author.id, parsed.value, message.guild, { channel: message.channel, message }, 'نجح collect لكن قيمة priceTransfered غير صالحة؛ يلزم التحقق من المبلغ الصافي.');
+          return message.channel.send('⚠️ وصل تأكيد التحويل لكن تعذر قراءة المبلغ الصافي. أُرسلت العملية للمراجعة الإدارية ولم يُضف رصيد تلقائياً.');
+        }
+        if (db.processedTransfers[orderKey]) return message.channel.send('ℹ️ هذا التحويل مسجل مسبقاً.');
+        const wallet = account(message.author.id);
+        const rechargeBonus = calculateRechargeBonus(netAmount);
+        const totalCredit = netAmount + rechargeBonus.bonus;
+        if (!canAddCoins(wallet, totalCredit)) {
+          await queueCreditReview(message.author.id, netAmount, message.guild, { channel: message.channel, message }, 'إضافة المبلغ ستتجاوز الحد الآمن للرصيد.');
+          return message.channel.send('⚠️ تعذر إضافة الرصيد تلقائياً؛ أُرسلت العملية للمراجعة الإدارية.');
+        }
+        wallet.coins += totalCredit;
+        db.processedTransfers[orderKey] = Date.now();
+        await save();
+        const embed = new EmbedBuilder()
+          .setColor(0x57f287)
+          .setTitle('✅ تم الشحن بنجاح')
+          .setDescription('تمت إضافة المبلغ الصافي بعد ضريبة ProBot إلى محفظتك.')
+          .addFields(
+            { name: 'المبلغ الصافي', value: '**' + fmt(netAmount) + '**' },
+            ...(rechargeBonus.bonus > 0 ? [{ name: 'بونص الشحن', value: '**+' + fmt(rechargeBonus.bonus) + '** (' + rechargeBonus.percent + '%)' }] : []),
+            { name: 'صاحب الطلب', value: '<@' + message.author.id + '>' },
+            { name: 'رصيدك الحالي', value: '**' + fmt(wallet.coins) + '**' },
+          )
+          .setFooter({ text: 'Batoot Casino • Secure Wallet' })
+          .setTimestamp();
+        return message.channel.send({ embeds: [embed] });
+      });
     }
     if (cmd === 'withdraw' && message.channel.id === CFG.withdrawRoom) return message.channel.send(withdrawPanel());
     if (['فلوس', 'money', 'رصيدي', 'balance'].includes(cmd)) return balance(message, message.mentions.users.first() || message.author);
