@@ -465,7 +465,8 @@ async function handleProBotRechargeConfirmation(message) {
   const receiverId = match[2];
   const netAmount = Number(match[3].replace(/,/g, ''));
   if (receiverId !== CFG.creditRecipient || !Number.isSafeInteger(grossAmount) ||
-      !Number.isSafeInteger(netAmount) || grossAmount <= 0 || netAmount <= 0) return;
+      !Number.isSafeInteger(netAmount) || grossAmount <= 0 || netAmount <= 0 ||
+      netAmount !== Math.floor(grossAmount * 0.95)) return;
   return withLock('probot-confirmation:' + message.id, async () => {
     const receiptId = 'probot-message:' + message.id;
     if (db.processedTransfers[receiptId]) return;
@@ -474,6 +475,7 @@ async function handleProBotRechargeConfirmation(message) {
       req.guildId === message.guild.id &&
       req.channelId === message.channel.id &&
       req.grossAmount === grossAmount &&
+      req.expectedNet === netAmount &&
       req.receiverId === receiverId
     );
     if (matches.length !== 1) {
