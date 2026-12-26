@@ -3273,8 +3273,9 @@ client.on('messageCreate', async message => {
         return message.reply('❎ المبلغ صغير جداً بعد احتساب ضريبة ProBot.');
       }
 
-      await message.channel.send('#credit ' + CFG.creditRecipient + ' ' + String(parsed.value));
-      const check = await client.probot.collect(message, {
+      // Start listening for the transfer BEFORE asking ProBot to initiate it.
+      // Otherwise a fast transfer can arrive before collect() is registered.
+      const collectPromise = client.probot.collect(message, {
         probotId: CFG.probotId,
         owners: [CFG.creditRecipient],
         time: 1000 * 60 * 5,
@@ -3282,6 +3283,9 @@ client.on('messageCreate', async message => {
         price: expectedNet,
         fullPrice: true,
       }).catch(error => ({ error }));
+
+      await message.channel.send('#credit ' + CFG.creditRecipient + ' ' + String(parsed.value));
+      const check = await collectPromise;
 
       if (check && check.error) {
         console.error('ProBot collect error:', check.error);
