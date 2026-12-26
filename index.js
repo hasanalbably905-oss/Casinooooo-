@@ -26,7 +26,6 @@ const CFG = {
   gameRooms: (process.env.GAME_CHANNEL_IDS || '1575119362363490455,1575119427349913630,1575119396232232990').split(',').map(x => x.trim()).filter(Boolean),
   rentalRoom: process.env.RENTAL_ROOM_ID || '1575329123830730845',
   tournamentRoom: process.env.TOURNAMENT_ROOM_ID || '1575330966472360016',
-  rentalRoom: process.env.RENTAL_ROOM_ID || '1575329123830730845',
   rentPrice: Number(process.env.PRIVATE_ROOM_PRICE || 999999),
   rentDurationMs: 12 * 60 * 60 * 1000,
   challengeRoom: process.env.CHALLENGE_ROOM_ID || '1575332710283747519',
@@ -424,6 +423,27 @@ client.probot = Probot(client, {
     owners: [CFG.creditRecipient],
   }],
 });
+
+// The npm package is legacy. Log its transfer event for diagnostics only;
+// wallet credit remains exclusively in the per-request collect() flow to
+// prevent a global event from crediting the wrong pending player or twice.
+if (client.probot && typeof client.probot.on === 'function') {
+  client.probot.on('transfered', (guild, data, err) => {
+    if (err) {
+      console.error('[PROBOT TRANSFER EVENT] error:', err);
+      return;
+    }
+    console.log('[PROBOT TRANSFER EVENT] received (diagnostic only):', {
+      guildId: guild && guild.id,
+      memberId: data && data.member && data.member.id,
+      price: data && data.price,
+      fullPrice: data && data.fullPrice,
+      receiverId: data && data.receiver && (data.receiver.id || data.receiver),
+      owner: data && data.owner,
+      at: new Date().toISOString(),
+    });
+  });
+}
 
 // Diagnostic only: inspect both new and edited ProBot messages.
 // Do not credit from message text until sender identity and transfer details are verified.
@@ -3964,6 +3984,18 @@ async function ensureRedeemInfoEmbed() {
 
 client.once('ready', async () => {
   console.log('Batoot Casino ready: ' + client.user.tag);
+  const missingSettings = [];
+  if (!GH_TOKEN) missingSettings.push('GITHUB_TOKEN');
+  if (!process.env.GITHUB_REPOSITORY) missingSettings.push('GITHUB_REPOSITORY (must point to a PRIVATE data repository)');
+  if (!process.env.GOLDEN_PREMIUM_ROLE_ID) missingSettings.push('GOLDEN_PREMIUM_ROLE_ID (Premium-only commands disabled)');
+  if (!process.env.SUGGESTION_CHANNEL_ID) missingSettings.push('SUGGESTION_CHANNEL_ID (suggestion command disabled)');
+  if (missingSettings.length) console.warn('[CONFIG] Missing optional/persistence settings:', missingSettings.join(', '));
+  try {
+    const probotPackage = require('discord-probot-transfer/package.json');
+    console.warn('[PROBOT] Using legacy discord-probot-transfer ' + probotPackage.version + '. Verify recharge logs after deployment; no wallet credit is made from diagnostic message/event logs.');
+  } catch (error) {
+    console.warn('[PROBOT] Could not read installed package version:', error.message);
+  }
   await ensureRulesEmbed().catch(error => console.error('Rules embed setup failed:', error));
   await ensureRedeemInfoEmbed().catch(error => console.error('Redeem info embed setup failed:', error));
   await updateLiveBetsBoard().catch(error => console.error('Live Bets board setup failed:', error));
@@ -3983,7 +4015,9 @@ client.once('ready', async () => {
     }
   }
   await save();
-  console.log(GH_TOKEN ? 'Persistent GitHub backup is enabled.' : 'WARNING: GITHUB_TOKEN is missing; data is only saved on this host and may be lost when redeployed.');
+  console.log(GH_TOKEN && !githubDataBlocked
+    ? 'GitHub backup configured; check earlier load/push logs for repository access status.'
+    : 'WARNING: GitHub backup is not active. Local data may be lost if the host filesystem is reset.');
   const autosave = setInterval(() => save().catch(error => console.error('Periodic data save failed:', error)), 60000);
   if (typeof autosave.unref === 'function') autosave.unref();
   await recoverCreditReviews().catch(console.error);
