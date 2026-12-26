@@ -665,59 +665,108 @@ async function createMemberTransfer(message, args) {
 async function transferButton(i, parts) {
   const action = parts[1];
   const id = parts[2];
-  const transfer = db.transfers[id];
-  if (!transfer || transfer.status !== 'pending') return ephemeral(i, 'هذا التحويل غير متاح أو تم التعامل معه مسبقاً.');
-  if (i.user.id !== transfer.from) return ephemeral(i, 'فقط صاحب طلب التحويل يستطيع تأكيده أو إلغاءه.');
-  if (Date.now() > transfer.expiresAt) {
-    transfer.status = 'expired';
+
+  // Serialize all wallet transfers and re-check the request after acquiring the lock.
+  return withLock('wallet-transfer-global', async () => {
+    const transfer = db.transfers[id];
+    if (!transfer || transfer.status !== 'pending') {
+      return ephemeral(i, 'هذا التحويل غير متاح أو تم التعامل معه مسبقاً.');
+    }
+    if (i.user.id !== transfer.from) {
+      return ephemeral(i, 'فقط صاحب طلب التحويل يستطيع تأكيده أو إلغاءه.');
+    }
+
+    if (Date.now() > Number(transfer.expiresAt || 0)) {
+      transfer.status = 'expired';
+      transfer.finishedAt = Date.now();
+      await save();
+      return i.update({ content: 'انتهت مهلة التحويل. لم يتم خصم أي رصيد.', embeds: [], components: [] });
+    }
+
+    if (action === 'cancel') {
+      transfer.status = 'cancelled';
+      transfer.finishedAt = Date.now();
+      await save();
+      return i.update({ content: 'تم إلغاء طلب التحويل. لم يتم تغيير أي رصيد.', embeds: [], components: [] });
+    }
+    if (action !== 'confirm') return;
+
+    const amount = Number(transfer.amount);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !transfer.from || !transfer.to) {
+      return ephemeral(i, 'بيانات التحويل غير صالحة؛ لم يتم تغيير أي رصيد.');
+    }
+
+    const sender = account(transfer.from);
+    const receiver = account(transfer.to);
+    if (sender.coins < amount) {
+      transfer.status = 'rejected';
+      transfer.finishedAt = Date.now();
+      await save();
+      return i.update({ content: 'فشل التحويل: رصيدك لم يعد كافياً. لم يتم خصم أي مبلغ.', embeds: [], components: [] });
+    }
+    if (!canAddCoins(receiver, amount)) {
+      return ephemeral(i, 'لا يمكن إتمام التحويل لأن رصيد المستلم سيصل إلى الحد الأعلى المسموح.');
+    }
+
+    // Keep a rollback snapshot so a failed local save cannot report a false success.
+    const oldSenderBalance = sender.coins;
+    const oldReceiverBalance = receiver.coins;
+    const oldStatus = transfer.status;
+    const oldFinishedAt = transfer.finishedAt;
+    sender.coins -= amount;
+    receiver.coins += amount;
+    transfer.status = 'completed';
     transfer.finishedAt = Date.now();
-    await save();
-    await i.update({ content: 'انتهت مهلة التحويل. لم يتم خصم أي رصيد.', embeds: [], components: [] }).catch(() => {});
-    return;
-  }
-  if (action === 'cancel') {
-    transfer.status = 'cancelled';
-    transfer.finishedAt = Date.now();
-    await save();
-    return i.update({ content: 'تم إلغاء طلب التحويل. لم يتم تغيير أي رصيد.', embeds: [], components: [] });
-  }
-  if (action !== 'confirm') return;
-  const sender = account(transfer.from);
-  const receiver = account(transfer.to);
-  if (sender.coins < transfer.amount) {
-    transfer.status = 'rejected';
-    transfer.finishedAt = Date.now();
-    await save();
-    return i.update({ content: 'فشل التحويل: رصيدك لم يعد كافياً. لم يتم خصم أي مبلغ.', embeds: [], components: [] });
-  }
-  if (!canAddCoins(receiver, transfer.amount)) return ephemeral(i, 'لا يمكن إتمام التحويل لأن رصيد المستلم سيصل إلى الحد الأعلى المسموح.');
-  // Update both balances in one synchronous transaction before saving.
-  sender.coins -= transfer.amount;
-  receiver.coins += transfer.amount;
-  transfer.status = 'completed';
-  transfer.finishedAt = Date.now();
-  transfer.senderBalanceAfter = sender.coins;
-  transfer.receiverBalanceAfter = receiver.coins;
-  const historyIds = Object.keys(db.transfers);
-  const finished = historyIds.filter(key => db.transfers[key].status !== 'pending')
-    .sort((a, b) => (db.transfers[a].finishedAt || 0) - (db.transfers[b].finishedAt || 0));
-  for (const oldId of finished.slice(0, Math.max(0, finished.length - 1000))) delete db.transfers[oldId];
-  await save();
-  const embed = new EmbedBuilder()
-    .setColor(0x57f287)
-    .setTitle('تم التحويل بنجاح')
-    .setDescription('تم نقل الرصيد بين الحسابين وحفظ العملية في سجل التحويلات.')
-    .addFields(
-      { name: 'المرسل', value: '<@' + transfer.from + '>', inline: true },
-      { name: 'المستلم', value: '<@' + transfer.to + '>', inline: true },
-      { name: 'المبلغ المحوّل', value: fmt(transfer.amount) + ' كوينز', inline: false },
-      { name: 'رصيدك بعد التحويل', value: fmt(sender.coins), inline: true },
-      { name: 'رصيد المستلم بعد التحويل', value: fmt(receiver.coins), inline: true },
-      { name: 'رقم العملية', value: '`' + transfer.id + '`', inline: false },
-    )
-    .setFooter({ text: 'Batoot Casino • سجل التحويلات' })
-    .setTimestamp();
-  return i.update({ embeds: [embed], components: [] });
+    transfer.senderBalanceAfter = sender.coins;
+    transfer.receiverBalanceAfter = receiver.coins;
+
+    try {
+      await save();
+    } catch (error) {
+      sender.coins = oldSenderBalance;
+      receiver.coins = oldReceiverBalance;
+      transfer.status = oldStatus;
+      if (oldFinishedAt === undefined) delete transfer.finishedAt;
+      else transfer.finishedAt = oldFinishedAt;
+      delete transfer.senderBalanceAfter;
+      delete transfer.receiverBalanceAfter;
+      console.error('Wallet transfer save failed:', error);
+      return ephemeral(i, 'تعذر حفظ التحويل في قاعدة البيانات؛ لم يتم اعتماد العملية. حاول مرة أخرى.');
+    }
+
+    const embed = new EmbedBuilder()
+      .setColor(0x57f287)
+      .setTitle('تم التحويل بنجاح')
+      .setDescription('تم نقل الرصيد بين الحسابين وحفظ العملية في قاعدة البيانات.')
+      .addFields(
+        { name: 'المرسل', value: '<@' + transfer.from + '>', inline: true },
+        { name: 'المستلم', value: '<@' + transfer.to + '>', inline: true },
+        { name: 'المبلغ المحوّل', value: fmt(amount) + ' كوينز', inline: false },
+        { name: 'رصيدك بعد التحويل', value: fmt(sender.coins), inline: true },
+        { name: 'رصيد المستلم بعد التحويل', value: fmt(receiver.coins), inline: true },
+        { name: 'رقم العملية', value: '`' + transfer.id + '`', inline: false },
+      )
+      .setFooter({ text: 'Batoot Casino • سجل التحويلات' })
+      .setTimestamp();
+
+    await i.update({ embeds: [embed], components: [] });
+
+    // A private receipt is an extra notification; the wallet credit does not depend on DMs.
+    const recipient = await client.users.fetch(transfer.to).catch(() => null);
+    if (recipient) {
+      await recipient.send({
+        embeds: [new EmbedBuilder()
+          .setColor(0x57f287)
+          .setTitle('💰 وصلتك حوالة جديدة')
+          .setDescription('استلمت **' + fmt(amount) + ' كوينز** من <@' + transfer.from + '>.')
+          .addFields(
+            { name: 'رقم العملية', value: '`' + transfer.id + '`', inline: false },
+            { name: 'رصيدك بعد الاستلام', value: fmt(receiver.coins), inline: true },
+          )
+          .setTimestamp()]
+      }).catch(() => {});
+    }
+  });
 }
 function linkedPartners(id) {
   const value = db.linkedAccounts[String(id)];
