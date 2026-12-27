@@ -511,23 +511,22 @@ async function handleProBotRechargeConfirmation(message) {
     request.completedAt = Date.now();
     db.processedTransfers[receiptId] = Date.now();
     await save();
+    const rechargeReceipt = new EmbedBuilder()
+      .setColor(0xB71C1C)
+      .setTitle('🎄 ✅ تم الشحن بنجاح ❄️')
+      .addFields(
+        { name: 'المبلغ الصافي بعد الضريبة', value: '**' + fmt(netAmount) + '**' },
+        ...(bonus.bonus > 0 ? [{ name: 'بونص الشحن', value: '**+' + fmt(bonus.bonus) + '** (' + bonus.percent + '%)' }] : []),
+        { name: 'صاحب التحويل', value: '<@' + request.userId + '>' },
+        { name: 'الرصيد الحالي', value: '**' + fmt(wallet.coins) + '**' },
+      )
+      .setFooter({ text: '🎅 Batoot Casino • Secure Wallet • ❄️' })
+      .setTimestamp();
     const user = await client.users.fetch(request.userId).catch(() => null);
-    if (user) {
-      await user.send({ embeds: [new EmbedBuilder()
-        .setColor(0x57f287)
-        .setTitle('✅ تم الشحن بنجاح')
-        .addFields(
-          { name: 'المبلغ الصافي بعد الضريبة', value: '**' + fmt(netAmount) + '**' },
-          ...(bonus.bonus > 0 ? [{ name: 'بونص الشحن', value: '**+' + fmt(bonus.bonus) + '** (' + bonus.percent + '%)' }] : []),
-          { name: 'الرصيد الحالي', value: '**' + fmt(wallet.coins) + '**' },
-        )
-        .setFooter({ text: 'Batoot Casino • Secure Wallet' })
-        .setTimestamp()] }).catch(() => {});
-    }
+    if (user) await user.send({ embeds: [rechargeReceipt] }).catch(() => {});
     const sourceChannel = await client.channels.fetch(request.channelId).catch(() => null);
     if (sourceChannel && sourceChannel.isTextBased()) {
-      await sourceChannel.send('✅ <@' + request.userId + '> تم تأكيد شحنك وإضافة **' + fmt(netAmount) + '** إلى محفظتك.' +
-        (bonus.bonus > 0 ? ' بونص: **+' + fmt(bonus.bonus) + '**.' : '')).catch(() => {});
+      await sourceChannel.send({ embeds: [rechargeReceipt] }).catch(() => {});
     }
     console.log('[PROBOT RECHARGE] credited', {
       userId: request.userId, grossAmount, netAmount, bonus: bonus.bonus,
