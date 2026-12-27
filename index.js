@@ -401,12 +401,12 @@ const admin = id => CFG.owners.includes(String(id)) || CFG.admins.includes(Strin
 function active(id, excludeId) {
   return Object.values(db.games).some(g => g && g.id !== excludeId && ['pending', 'awaiting_accept', 'selecting', 'selecting_subtype', 'playing'].includes(g.status) && (g.p1 === id || g.p2 === id));
 }
-const makeEmbed = (title, description) => new EmbedBuilder().setColor(0x30343b).setTitle(title).setDescription(description || '').setFooter({ text: 'Batoot Casino' }).setTimestamp();
+const makeEmbed = (title, description) => new EmbedBuilder().setColor(0xB71C1C).setTitle('🎄 ' + title + ' ❄️').setDescription(description || '').setFooter({ text: '🎅 Batoot Casino • Merry Christmas • ❄️' }).setTimestamp();
 const greenEmbed = (title, description) => new EmbedBuilder()
-  .setColor(0x22c55e)
-  .setTitle(title)
+  .setColor(0x1B7F3A)
+  .setTitle('🎄 ' + title + ' ❄️')
   .setDescription(description || '')
-  .setFooter({ text: 'BAToot CASINO • SECURE WALLET' })
+  .setFooter({ text: '🎅 BAToot CASINO • MERRY CHRISTMAS • 🎁' })
   .setTimestamp();
 const btn = (id, label, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 const client = new Client({
@@ -1199,11 +1199,11 @@ async function balance(message, user) {
   // Batoot-style wallet panel: main wallet plus every linked wallet (maximum five).
   const ownBalance = data.hideBalance === true ? 0 : data.coins;
   const embed = new EmbedBuilder()
-    .setColor('#FFD700')
+    .setColor(0xB71C1C)
     .setThumbnail(user.displayAvatarURL({ forceStatic: false }))
-    .setTitle('الرصيد الحالي لـ ' + (user.username || data.username))
+    .setTitle('🎄 🎁 الرصيد الحالي لـ ' + (user.username || data.username) + ' ❄️')
     .addFields({
-      name: '💰 ' + (user.username || data.username),
+      name: '🎁 💰 ' + (user.username || data.username),
       value: '**' + fmt(ownBalance) + ' كوين**',
       inline: false,
     });
@@ -1216,7 +1216,7 @@ async function balance(message, user) {
     const partnerName = partnerUser?.username || partnerData.username || partnerId;
     const partnerBalance = partnerData.hideBalance === true ? 0 : partnerData.coins;
     embed.addFields({
-      name: '💳 ' + partnerName + ' (' + (index + 1) + '/' + partners.length + ')',
+      name: '🎄 💳 ' + partnerName + ' (' + (index + 1) + '/' + partners.length + ')',
       value: '**' + fmt(partnerBalance) + ' كوين**',
       inline: false,
     });
@@ -1224,8 +1224,8 @@ async function balance(message, user) {
 
   embed.setFooter({
     text: partners.length
-      ? '# Batoot Casino | المحافظ المرتبطة'
-      : (message.guild.name + ' • Batoot Casino'),
+      ? '🎄 Batoot Casino • المحافظ المرتبطة • ❄️'
+      : (message.guild.name + ' • 🎅 Batoot Casino • Merry Christmas'),
   }).setTimestamp();
 
   return message.reply({ embeds: [embed] });
