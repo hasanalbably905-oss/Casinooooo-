@@ -2,7 +2,7 @@
 
 const { EmbedBuilder } = require('discord.js');
 
-function makeEmbed(text, color = 0x5865f2) {
+function makeEmbed(text, color = 0xB71C1C) {
   return new EmbedBuilder().setColor(color).setDescription(text);
 }
 async function resolveUser(message, raw) {
