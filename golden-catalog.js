@@ -128,8 +128,8 @@ async function handleGoldenCatalog(message, options = {}) {
   const command = String(message.content || '').trim().toLowerCase();
   if (command === 'العاب') {
     const embed = new EmbedBuilder()
-      .setColor(0x5865f2)
-      .setTitle('🎮 ألعاب Batoot')
+      .setColor(0xB71C1C)
+      .setTitle('🎄 🎮 ألعاب Batoot ❄️')
       .setDescription('قائمة الألعاب الموجودة في مشروع Batoot Casino.')
       .addFields(GAMES.map(([name, description]) => ({ name, value: description, inline: true })))
       .setFooter({ text: 'Batoot Casino • قائمة الألعاب' })
@@ -139,8 +139,8 @@ async function handleGoldenCatalog(message, options = {}) {
   }
   if (['اوامر', 'مساعدة', 'help'].includes(command)) {
     const embed = new EmbedBuilder()
-      .setColor(0x5865f2)
-      .setTitle('🎮 أوامر Batoot Casino')
+      .setColor(0xB71C1C)
+      .setTitle('🎅 🎮 أوامر Batoot Casino 🎁')
       .addFields(COMMAND_GROUPS.map(group => ({ ...group, inline: true })))
       .setFooter({ text: 'اكتب العاب لعرض الألعاب' })
       .setTimestamp();
@@ -154,7 +154,7 @@ async function handleGoldenCatalog(message, options = {}) {
     }
     const embed = new EmbedBuilder()
       .setColor(0xed4245)
-      .setTitle('⚙️ أوامر الأونرز — AHELP')
+      .setTitle('🎄 ⚙️ أوامر الأونرز — AHELP ❄️')
       .setDescription('أوامر الأونرز المتاحة في Batoot Casino.')
       .addFields(OWNER_GROUPS.map(group => ({ ...group, inline: false })))
       .setFooter({ text: 'استخدم أوامر الإدارة بمسؤولية' })
