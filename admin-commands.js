@@ -2,7 +2,7 @@
 
 const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 
-const COLORS = { success: 0x57f287, error: 0xed4245, info: 0x5865f2 };
+const COLORS = { success: 0x57f287, error: 0xed4245, info: 0xB71C1C };
 const durationMs = raw => {
   const match = String(raw || '').trim().toLowerCase().match(/^(\d+)(s|m|h|d)$/);
   if (!match) return null;
