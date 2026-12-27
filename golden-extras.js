@@ -95,7 +95,7 @@ async function handleGoldenExtras(message, options = {}) {
       await message.reply('قناة الاقتراحات غير مضبوطة. أضف SUGGESTION_CHANNEL_ID إلى إعدادات الاستضافة.');
       return true;
     }
-    const embed = new EmbedBuilder().setColor(0x5865f2).setTitle('📢 اقتراح جديد')
+    const embed = new EmbedBuilder().setColor(0xB71C1C).setTitle('📢 اقتراح جديد')
       .setDescription(suggestion).addFields({ name: 'المرسل', value: message.author.toString(), inline: true })
       .setTimestamp();
     await channel.send({ embeds: [embed] });
@@ -153,7 +153,7 @@ async function handleGoldenExtras(message, options = {}) {
   if (cmd === 'معلومات' || cmd === 'file' || cmd === 'ملف') {
     const target = message.mentions.users.first() || message.author;
     const data = options.account(target.id);
-    const embed = new EmbedBuilder().setColor(0x5865f2)
+    const embed = new EmbedBuilder().setColor(0xB71C1C)
       .setTitle('💼 معلومات الحساب')
       .setThumbnail(target.displayAvatarURL())
       .addFields(
