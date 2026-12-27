@@ -27,7 +27,7 @@ async function handleGoldenUtilities(message, options = {}) {
     const total = Math.floor(amount * 20 / 19 + 1);
     const tax = total - amount;
     const embed = new EmbedBuilder()
-      .setColor(0x5865f2)
+      .setColor(0xB71C1C)
       .setTitle('Tax ' + amount.toLocaleString('en-US'))
       .addFields(
         { name: 'المبلغ مع الضريبة', value: total.toLocaleString('en-US'), inline: true },
@@ -47,7 +47,7 @@ async function handleGoldenUtilities(message, options = {}) {
     const response = sent.createdTimestamp - message.createdTimestamp;
     const api = Math.round(message.client.ws.ping);
     const embed = new EmbedBuilder()
-      .setColor(0x5865f2)
+      .setColor(0xB71C1C)
       .setTitle('📡 سرعة البوت الحالية')
       .addFields(
         { name: 'سرعة الاستجابة', value: response + 'ms', inline: true },
